@@ -236,6 +236,24 @@ export async function addMessage(
   return getConversation(conv.id);
 }
 
+export async function clearConversationMessages(id: string, scopeEmail?: string) {
+  const conv = await Conversation.findById(id);
+  await assertConvScope(conv, scopeEmail);
+  if (!conv) throw ApiError.notFound('Conversation not found');
+  conv.messages = [];
+  conv.status = 'Active';
+  conv.lastMessageAt = new Date();
+  conv.messages.push({
+    sender: 'ai',
+    content: 'Conversation cleared. How can I assist you next?',
+    intent: 'GENERAL_QUERY',
+    confidence: 0.95,
+    createdAt: new Date(),
+  });
+  await conv.save();
+  return getConversation(conv.id);
+}
+
 export async function escalateConversation(id: string, reason: string, priority: string, scopeEmail?: string) {
   const conv = await Conversation.findById(id);
   await assertConvScope(conv, scopeEmail);

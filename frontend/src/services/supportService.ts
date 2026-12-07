@@ -2,12 +2,38 @@ import { apiClient, simulateLatency, USE_MOCK_API } from './api';
 import { LoginFormValues, RegisterFormValues } from '@/lib/validations';
 import { User } from '@/types';
 import { DEMO_USERS } from '@/lib/mockData';
+import { mapUser } from './backendApi';
+
+interface BackendAuthResponse {
+  success: boolean;
+  data: { user: { id: string; name: string; email: string; role: 'admin' | 'agent' | 'customer'; department?: string; status?: string; lastActiveAt?: string | null }; token: string };
+}
+
+function initials(name: string): string {
+  return name.split(' ').map((p) => p[0]).join('').slice(0, 2).toUpperCase() || 'U';
+}
+
+function toFrontendUser(u: { id: string; name: string; email: string; role: string; department?: string; status?: string; lastActiveAt?: string | null }): User {
+  return {
+    id: u.id,
+    name: u.name,
+    email: u.email,
+    role: (u.role === 'customer' ? 'agent' : u.role) as User['role'],
+    avatarInitials: initials(u.name),
+    department: u.department ?? '',
+    status: (u.status as User['status']) ?? 'active',
+    lastActiveAt: u.lastActiveAt ?? new Date().toISOString(),
+  };
+}
 
 export const authService = {
   async login(values: LoginFormValues): Promise<{ user: User; token: string }> {
     if (!USE_MOCK_API) {
-      const { data } = await apiClient.post('/auth/login', values);
-      return data;
+      const { data } = await apiClient.post<BackendAuthResponse>('/auth/login', {
+        email: values.email,
+        password: values.password,
+      });
+      return { user: toFrontendUser(data.data.user), token: data.data.token };
     }
 
     await simulateLatency(null, 350);
@@ -36,24 +62,23 @@ export const authService = {
 
   async register(values: RegisterFormValues): Promise<{ user: User; token: string }> {
     if (!USE_MOCK_API) {
-      const { data } = await apiClient.post('/auth/register', values);
-      return data;
+      const { data } = await apiClient.post<BackendAuthResponse>('/auth/register', {
+        name: values.name,
+        email: values.email,
+        password: values.password,
+        role: values.role === 'admin' ? 'agent' : values.role,
+        department: values.department,
+      });
+      return { user: toFrontendUser(data.data.user), token: data.data.token };
     }
 
     await simulateLatency(null, 400);
-    const initials = values.name
-      .split(' ')
-      .map((part) => part[0])
-      .join('')
-      .slice(0, 2)
-      .toUpperCase();
-
     const user: User = {
       id: `usr-${Date.now()}`,
       name: values.name,
       email: values.email,
       role: values.role,
-      avatarInitials: initials || 'BL',
+      avatarInitials: initials(values.name) || 'BL',
       department: values.department,
       status: 'active',
       lastActiveAt: new Date().toISOString(),
@@ -63,5 +88,25 @@ export const authService = {
       user,
       token: `mock-jwt-${user.role}-${Date.now()}`,
     };
+  },
+
+  async logout(): Promise<void> {
+    if (!USE_MOCK_API) {
+      try {
+        await apiClient.post('/auth/logout');
+      } catch {
+        // Stateless JWT — local cleanup is sufficient
+      }
+    }
+  },
+
+  async me(): Promise<User | null> {
+    if (USE_MOCK_API) return null;
+    try {
+      const { data } = await apiClient.get<{ data: Parameters<typeof mapUser>[0] }>('/auth/me');
+      return mapUser({ ...data.data, id: data.data.id });
+    } catch {
+      return null;
+    }
   },
 };

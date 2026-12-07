@@ -31,15 +31,22 @@ import { formatCurrency, formatShortDate } from '@/lib/utils';
 
 export const DashboardPage: React.FC = () => {
   const navigate = useNavigate();
-  const { conversations, orders, refunds, escalations } = useAppStore();
+  const { conversations, orders, refunds, escalations, analyticsOverview, conversationTrends } = useAppStore();
 
-  const totalConversations = conversations.length + 1338; // baseline + live
-  const aiResolvedLive = conversations.filter((c) => c.status === 'AI Resolved').length;
-  const resolutionRate = Math.round(((1116 + aiResolvedLive) / totalConversations) * 100);
+  const live = analyticsOverview != null;
+  const totalConversations = live
+    ? analyticsOverview.totalConversations ?? conversations.length
+    : conversations.length + 1338; // baseline + live (mock mode)
+  const resolutionRate = live
+    ? Math.round(analyticsOverview.aiResolutionRate ?? 0)
+    : Math.round(((1116 + conversations.filter((c) => c.status === 'AI Resolved').length) / totalConversations) * 100);
   const pendingRefundCount = refunds.filter((r) => r.status === 'Pending Approval').length;
-  const openEscalationCount = escalations.filter(
-    (e) => e.status === 'Open' || e.status === 'In Progress' || e.status === 'Reopened'
-  ).length;
+  const openEscalationCount = live
+    ? analyticsOverview.openEscalations ?? escalations.filter((e) => e.status === 'Open' || e.status === 'In Progress' || e.status === 'Reopened').length
+    : escalations.filter((e) => e.status === 'Open' || e.status === 'In Progress' || e.status === 'Reopened').length;
+  const chartData = live && conversationTrends.length > 0 ? conversationTrends : ANALYTICS_TRENDS;
+  const avgResponse = live ? `${((analyticsOverview.avgResponseTimeSeconds ?? 0) as number).toFixed(1)}s` : '1.4s';
+  const csat = live ? `${((analyticsOverview.customerSatisfaction ?? 0) as number).toFixed(1)} / 5` : '4.8 / 5';
 
   return (
     <div className="space-y-6">
@@ -81,7 +88,7 @@ export const DashboardPage: React.FC = () => {
         />
         <StatCard
           title="Avg Response Time"
-          value="1.4s"
+          value={avgResponse}
           trend="-0.3s"
           subtitle="AI first reply"
           icon={Clock}
@@ -89,7 +96,7 @@ export const DashboardPage: React.FC = () => {
         />
         <StatCard
           title="Customer Satisfaction"
-          value="4.8 / 5"
+          value={csat}
           trend="+0.2"
           subtitle="CSAT score"
           icon={Star}
@@ -122,7 +129,7 @@ export const DashboardPage: React.FC = () => {
           </CardHeader>
           <CardContent className="h-72">
             <ResponsiveContainer width="100%" height="100%">
-              <AreaChart data={ANALYTICS_TRENDS}>
+              <AreaChart data={chartData}>
                 <defs>
                   <linearGradient id="convFill" x1="0" y1="0" x2="0" y2="1">
                     <stop offset="5%" stopColor="#4338CA" stopOpacity={0.28} />
@@ -161,7 +168,7 @@ export const DashboardPage: React.FC = () => {
           </CardHeader>
           <CardContent className="h-72">
             <ResponsiveContainer width="100%" height="100%">
-              <BarChart data={ANALYTICS_TRENDS}>
+              <BarChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                 <XAxis dataKey="date" tick={{ fontSize: 12 }} stroke="hsl(var(--muted-foreground))" />
                 <YAxis tick={{ fontSize: 12 }} stroke="hsl(var(--muted-foreground))" />

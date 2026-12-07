@@ -33,6 +33,11 @@ export const addMessage = asyncHandler(async (req: Request, res: Response) => {
   sendSuccess(res, conv);
 });
 
+export const clearMessages = asyncHandler(async (req: Request, res: Response) => {
+  const conv = await convService.clearConversationMessages(req.params.id, scopeEmailFor(req.user));
+  sendSuccess(res, conv);
+});
+
 export const escalate = asyncHandler(async (req: Request, res: Response) => {
   const esc = await convService.escalateConversation(
     req.params.id,

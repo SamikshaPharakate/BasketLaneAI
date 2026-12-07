@@ -46,8 +46,8 @@ export const LoginPage: React.FC = () => {
 
   const applyDemoPreset = (role: 'admin' | 'agent') => {
     setValue('role', role);
-    setValue('email', role === 'admin' ? 'admin@basketlane.ai' : 'aarav.agent@basketlane.ai');
-    setValue('password', 'Password123');
+    setValue('email', role === 'admin' ? 'admin@basketlane.ai' : 'agent1@basketlane.ai');
+    setValue('password', role === 'admin' ? 'Admin@123' : 'Agent@123');
   };
 
   return (

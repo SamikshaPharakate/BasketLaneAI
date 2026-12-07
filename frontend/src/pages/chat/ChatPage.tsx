@@ -42,6 +42,7 @@ export const ChatPage: React.FC = () => {
   const {
     conversations,
     sendChatMessage,
+    hydrateConversation,
     createNewConversation,
     clearConversationMessages,
     escalateConversation,
@@ -64,6 +65,15 @@ export const ChatPage: React.FC = () => {
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [activeConv?.messages.length, isTyping]);
+
+  // List endpoint omits message history — hydrate the selected conversation
+  const hydratedRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (activeConv && activeConv.messages.length === 0 && hydratedRef.current !== activeConv.id) {
+      hydratedRef.current = activeConv.id;
+      void hydrateConversation(activeConv.id);
+    }
+  }, [activeConv?.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const filteredConversations = conversations.filter((c) => {
     const q = sidebarSearch.trim().toLowerCase();
@@ -91,12 +101,11 @@ export const ChatPage: React.FC = () => {
   const handleCreateConversation = (e: React.FormEvent) => {
     e.preventDefault();
     if (!newCustomerName.trim()) return;
-    const created = createNewConversation(
+    void createNewConversation(
       newCustomerName.trim(),
       newCustomerEmail.trim() || 'customer@example.com',
       newOrderNum.trim() || undefined
-    );
-    setSelectedId(created.id);
+    ).then((created) => setSelectedId(created.id));
     setNewCustomerName('');
     setNewCustomerEmail('');
     setNewOrderNum('');

@@ -26,8 +26,9 @@ import { downloadCsv } from '@/lib/utils';
 const INTENT_COLORS = ['#4338CA', '#7C3AED', '#16A34A', '#F59E0B', '#DC2626', '#0EA5E9'];
 
 export const AnalyticsPage: React.FC = () => {
-  const { conversations, escalations, pushToast } = useAppStore();
+  const { conversations, escalations, pushToast, conversationTrends } = useAppStore();
   const [range, setRange] = useState<'7d' | '30d'>('7d');
+  const chartData = conversationTrends.length > 0 ? conversationTrends : ANALYTICS_TRENDS;
 
   const intentData = useMemo(() => {
     const counts: Record<string, number> = {
@@ -60,7 +61,7 @@ export const AnalyticsPage: React.FC = () => {
 
   const handleExportCsv = () => {
     const headers = ['Date', 'Total Conversations', 'AI Resolved', 'Escalated', 'Resolution Rate (%)', 'CSAT'];
-    const rows = ANALYTICS_TRENDS.map((row) => [
+    const rows = chartData.map((row) => [
       row.date,
       row.conversations,
       row.aiResolved,
@@ -115,7 +116,7 @@ export const AnalyticsPage: React.FC = () => {
           </CardHeader>
           <CardContent className="h-72">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={ANALYTICS_TRENDS}>
+              <LineChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                 <XAxis dataKey="date" tick={{ fontSize: 12 }} stroke="hsl(var(--muted-foreground))" />
                 <YAxis tick={{ fontSize: 12 }} stroke="hsl(var(--muted-foreground))" />
@@ -141,7 +142,7 @@ export const AnalyticsPage: React.FC = () => {
           </CardHeader>
           <CardContent className="h-72">
             <ResponsiveContainer width="100%" height="100%">
-              <LineChart data={ANALYTICS_TRENDS}>
+              <LineChart data={chartData}>
                 <CartesianGrid strokeDasharray="3 3" stroke="hsl(var(--border))" />
                 <XAxis dataKey="date" tick={{ fontSize: 12 }} stroke="hsl(var(--muted-foreground))" />
                 <YAxis domain={[4.0, 5.0]} tick={{ fontSize: 12 }} stroke="hsl(var(--muted-foreground))" />

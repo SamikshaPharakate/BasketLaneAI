@@ -1,11 +1,12 @@
 import axios from 'axios';
 
-const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api/v1';
-export const USE_MOCK_API = import.meta.env.VITE_USE_MOCK_API !== 'false';
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || 'http://localhost:5000/api';
+// Mock mode is opt-in via env; real backend API is the default
+export const USE_MOCK_API = import.meta.env.VITE_USE_MOCK_API === 'true';
 
 export const apiClient = axios.create({
   baseURL: API_BASE_URL,
-  timeout: 12000,
+  timeout: 15000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -22,6 +23,14 @@ apiClient.interceptors.request.use((config) => {
 apiClient.interceptors.response.use(
   (response) => response,
   (error) => {
+    // Expired/invalid session → clear credentials and bounce to login
+    if (error?.response?.status === 401 && !error.config?.url?.includes('/auth/login')) {
+      localStorage.removeItem('basket_lane_token');
+      localStorage.removeItem('basket_lane_user');
+      if (typeof window !== 'undefined' && !window.location.pathname.startsWith('/login')) {
+        window.location.assign('/login');
+      }
+    }
     const message =
       error?.response?.data?.message ||
       error?.message ||

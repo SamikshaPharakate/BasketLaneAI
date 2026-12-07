@@ -19,6 +19,7 @@ router.post('/', validate(createConversationSchema), convController.create);
 router.get('/:id', convController.getById);
 router.patch('/:id', validate(updateConversationSchema), convController.update);
 router.post('/:id/messages', chatLimiter, validate(addMessageSchema), convController.addMessage);
+router.delete('/:id/messages', convController.clearMessages);
 router.post(
   '/:id/escalate',
   validate(z.object({ reason: z.string().max(1000).optional(), priority: z.enum(['Critical', 'High', 'Medium', 'Low']).optional() })),
