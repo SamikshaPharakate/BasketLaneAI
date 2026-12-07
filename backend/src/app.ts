@@ -25,14 +25,25 @@ export function createApp() {
   app.use(morgan(env.NODE_ENV === 'test' ? 'tiny' : 'dev'));
   app.use(globalLimiter);
 
-  app.get('/api/health', (_req, res) => {
-    res.json({
-      success: true,
-      status: 'ok',
-      uptime: Math.round(process.uptime()),
-      timestamp: new Date().toISOString(),
-      environment: env.NODE_ENV,
-    });
+  const healthPayload = () => ({
+    success: true,
+    status: 'ok',
+    service: 'Basket Lane AI API',
+    uptime: Math.round(process.uptime()),
+    timestamp: new Date().toISOString(),
+    environment: env.NODE_ENV,
+    docs: {
+      health: '/api/health',
+      auth: '/api/auth/login',
+    },
+  });
+
+  app.get('/', (_req, res) => {
+    res.json(healthPayload());
+  });
+
+  app.get(['/health', '/api/health'], (_req, res) => {
+    res.json(healthPayload());
   });
 
   app.use('/api', apiRouter);
