@@ -14,9 +14,19 @@ export function createApp() {
   app.disable('x-powered-by');
 
   app.use(helmet());
+  const allowedOrigins = new Set(env.CORS_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean));
   app.use(
     cors({
-      origin: env.CORS_ORIGIN.split(','),
+      origin(origin, callback) {
+        if (!origin || allowedOrigins.has(origin)) {
+          callback(null, true);
+          return;
+        }
+        // Vite picks the next free port (5174, 5175, …) when 5173 is taken.
+        // Those origins were rejected and the browser reported a Network Error.
+        const localDev = env.NODE_ENV !== 'production' && /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/.test(origin);
+        callback(null, localDev);
+      },
       credentials: true,
     }),
   );

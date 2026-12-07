@@ -8,6 +8,7 @@ interface AuthContextValue {
   token: string | null;
   isAuthenticated: boolean;
   login: (values: LoginFormValues) => Promise<void>;
+  loginWithGoogle: (credential: string) => Promise<void>;
   register: (values: RegisterFormValues) => Promise<void>;
   logout: () => void;
 }
@@ -29,6 +30,14 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
 
   const login = async (values: LoginFormValues) => {
     const res = await authService.login(values);
+    setUser(res.user);
+    setToken(res.token);
+    localStorage.setItem('basket_lane_user', JSON.stringify(res.user));
+    localStorage.setItem('basket_lane_token', res.token);
+  };
+
+  const loginWithGoogle = async (credential: string) => {
+    const res = await authService.loginWithGoogle(credential);
     setUser(res.user);
     setToken(res.token);
     localStorage.setItem('basket_lane_user', JSON.stringify(res.user));
@@ -57,6 +66,7 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
         token,
         isAuthenticated: Boolean(user && token),
         login,
+        loginWithGoogle,
         register,
         logout,
       }}

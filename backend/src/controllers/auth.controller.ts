@@ -32,6 +32,32 @@ export const login = asyncHandler(async (req: Request, res: Response) => {
   }
 });
 
+export const google = asyncHandler(async (req: Request, res: Response) => {
+  try {
+    const { user, token } = await authService.loginWithGoogle(req.body.credential);
+    void logAudit({
+      action: 'auth.google',
+      entity: 'User',
+      entityId: user.id,
+      metadata: { email: user.email, role: user.role },
+      req,
+    });
+    sendSuccess(res, { user: publicUser(user.toObject()), token });
+  } catch (err) {
+    if (err instanceof Error && 'statusCode' in err && (err as { statusCode: number }).statusCode === 401) {
+      void SecurityEvent.create({
+        type: 'Failed Authentication',
+        severity: 'Medium',
+        sourceIp: req.ip,
+        promptSnippet: 'Failed Google sign-in',
+        blockedAction: 'invalid_google_credential',
+        status: 'Blocked',
+      });
+    }
+    throw err;
+  }
+});
+
 export const me = asyncHandler(async (req: Request, res: Response) => {
   const user = await authService.getMe(req.user!.id);
   sendSuccess(res, user);

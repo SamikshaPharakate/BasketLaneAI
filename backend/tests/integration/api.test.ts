@@ -45,6 +45,16 @@ describe('health & auth', () => {
     expect(res.status).toBe(400);
   });
 
+  it('POST /api/auth/google rejects a missing credential', async () => {
+    const res = await request(app).post('/api/auth/google').send({});
+    expect(res.status).toBe(400);
+  });
+
+  it('POST /api/auth/google reports when Google is not configured', async () => {
+    const res = await request(app).post('/api/auth/google').send({ credential: 'a'.repeat(24) });
+    expect([401, 503]).toContain(res.status);
+  });
+
   it('GET /api/auth/me requires auth', async () => {
     const res = await request(app).get('/api/auth/me');
     expect(res.status).toBe(401);

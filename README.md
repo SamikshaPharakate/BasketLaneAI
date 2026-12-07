@@ -117,6 +117,7 @@ npm run dev                   # http://localhost:5173
 |---|---|---|
 | `VITE_API_BASE_URL` | `http://localhost:5000/api` | Backend API base URL |
 | `VITE_USE_MOCK_API` | `false` | Set `true` to run entirely on mock data |
+| `VITE_GOOGLE_CLIENT_ID` | — | Google OAuth Web client ID. In mock mode, Continue with Google uses the demo admin account |
 
 > Never commit `.env` files — only `.env.example` templates are tracked.
 

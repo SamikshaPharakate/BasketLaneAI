@@ -7,15 +7,17 @@ import { Button } from '@/components/ui/button';
 import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
+import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
 import { useAuth } from '@/context/AuthContext';
 import { LoginFormValues, loginSchema } from '@/lib/validations';
 import { cn } from '@/lib/utils';
 
 export const LoginPage: React.FC = () => {
-  const { login } = useAuth();
+  const { login, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [googlePending, setGooglePending] = useState(false);
 
   const {
     register,
@@ -27,12 +29,25 @@ export const LoginPage: React.FC = () => {
     resolver: zodResolver(loginSchema),
     defaultValues: {
       email: 'admin@basketlane.ai',
-      password: 'Password123',
+      password: 'Admin@123',
       role: 'admin',
     },
   });
 
   const selectedRole = watch('role');
+
+  const onGoogleCredential = async (credential: string) => {
+    setSubmitError(null);
+    setGooglePending(true);
+    try {
+      await loginWithGoogle(credential);
+      navigate('/dashboard');
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Google sign-in failed. Please try again.');
+    } finally {
+      setGooglePending(false);
+    }
+  };
 
   const onSubmit = async (values: LoginFormValues) => {
     setSubmitError(null);
@@ -179,6 +194,14 @@ export const LoginPage: React.FC = () => {
               {isSubmitting ? 'Signing in...' : `Sign in as ${selectedRole === 'admin' ? 'Admin' : 'Support Agent'}`}
             </Button>
           </form>
+
+          <div className="my-5 flex items-center gap-3">
+            <div className="h-px flex-1 bg-border" />
+            <span className="text-[11px] uppercase tracking-wide text-muted-foreground">or</span>
+            <div className="h-px flex-1 bg-border" />
+          </div>
+
+          <GoogleSignInButton onCredential={onGoogleCredential} onError={setSubmitError} disabled={isSubmitting || googlePending} />
 
           <p className="mt-6 text-center text-xs text-muted-foreground">
             Need a team account?{' '}

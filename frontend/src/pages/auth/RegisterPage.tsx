@@ -8,15 +8,17 @@ import { Card } from '@/components/ui/card';
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Select } from '@/components/ui/select';
+import { GoogleSignInButton } from '@/components/auth/GoogleSignInButton';
 import { useAuth } from '@/context/AuthContext';
 import { RegisterFormValues, registerSchema } from '@/lib/validations';
 
 export const RegisterPage: React.FC = () => {
-  const { register: registerUser } = useAuth();
+  const { register: registerUser, loginWithGoogle } = useAuth();
   const navigate = useNavigate();
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirm, setShowConfirm] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
+  const [googlePending, setGooglePending] = useState(false);
 
   const {
     register,
@@ -33,6 +35,19 @@ export const RegisterPage: React.FC = () => {
       confirmPassword: '',
     },
   });
+
+  const onGoogleCredential = async (credential: string) => {
+    setSubmitError(null);
+    setGooglePending(true);
+    try {
+      await loginWithGoogle(credential);
+      navigate('/dashboard');
+    } catch (err) {
+      setSubmitError(err instanceof Error ? err.message : 'Google sign-in failed. Please try again.');
+    } finally {
+      setGooglePending(false);
+    }
+  };
 
   const onSubmit = async (values: RegisterFormValues) => {
     setSubmitError(null);
@@ -156,6 +171,14 @@ export const RegisterPage: React.FC = () => {
             {isSubmitting ? 'Creating account...' : 'Create Account'}
           </Button>
         </form>
+
+        <div className="my-5 flex items-center gap-3">
+          <div className="h-px flex-1 bg-border" />
+          <span className="text-[11px] uppercase tracking-wide text-muted-foreground">or</span>
+          <div className="h-px flex-1 bg-border" />
+        </div>
+
+        <GoogleSignInButton onCredential={onGoogleCredential} onError={setSubmitError} disabled={isSubmitting || googlePending} />
 
         <p className="mt-6 text-center text-xs text-muted-foreground">
           Already registered?{' '}

@@ -31,10 +31,11 @@ apiClient.interceptors.response.use(
         window.location.assign('/login');
       }
     }
-    const message =
-      error?.response?.data?.message ||
-      error?.message ||
-      'An unexpected network error occurred.';
+    const message = !error?.response
+      ? 'Cannot reach the Basket Lane API. Confirm the backend is running on port 5000.'
+      : error?.response?.data?.message ||
+        error?.message ||
+        'An unexpected network error occurred.';
     return Promise.reject(new Error(message));
   }
 );

@@ -9,6 +9,18 @@ interface BackendAuthResponse {
   data: { user: { id: string; name: string; email: string; role: 'admin' | 'agent' | 'customer'; department?: string; status?: string; lastActiveAt?: string | null }; token: string };
 }
 
+function decodeGoogleCredential(credential: string): { email?: string; name?: string } {
+  try {
+    const part = credential.split('.')[1];
+    if (!part) return {};
+    const json = atob(part.replace(/-/g, '+').replace(/_/g, '/'));
+    const payload = JSON.parse(json) as { email?: string; name?: string };
+    return { email: payload.email, name: payload.name };
+  } catch {
+    return {};
+  }
+}
+
 function initials(name: string): string {
   return name.split(' ').map((p) => p[0]).join('').slice(0, 2).toUpperCase() || 'U';
 }
@@ -58,6 +70,32 @@ export const authService = {
       user,
       token: `mock-jwt-${user.role}-${Date.now()}`,
     };
+  },
+
+  async loginWithGoogle(credential: string): Promise<{ user: User; token: string }> {
+    if (!USE_MOCK_API) {
+      const { data } = await apiClient.post<BackendAuthResponse>('/auth/google', { credential });
+      return { user: toFrontendUser(data.data.user), token: data.data.token };
+    }
+
+    await simulateLatency(null, 350);
+    const profile = decodeGoogleCredential(credential);
+    const email = profile.email || 'google.user@gmail.com';
+    const name = profile.name || email.split('@')[0];
+    const matched = DEMO_USERS.find((u) => u.email.toLowerCase() === email.toLowerCase());
+    const user: User = matched
+      ? { ...matched, lastActiveAt: new Date().toISOString() }
+      : {
+          id: `usr-google-${Date.now()}`,
+          name,
+          email,
+          role: 'agent',
+          avatarInitials: initials(name),
+          department: 'Customer Support',
+          status: 'active',
+          lastActiveAt: new Date().toISOString(),
+        };
+    return { user, token: `mock-jwt-google-${Date.now()}` };
   },
 
   async register(values: RegisterFormValues): Promise<{ user: User; token: string }> {
