@@ -117,9 +117,21 @@ npm run dev                   # http://localhost:5173
 |---|---|---|
 | `VITE_API_BASE_URL` | `http://localhost:5000/api` | Backend API base URL |
 | `VITE_USE_MOCK_API` | `false` | Set `true` to run entirely on mock data |
-| `VITE_GOOGLE_CLIENT_ID` | — | Google OAuth Web client ID. In mock mode, Continue with Google uses the demo admin account |
+| `VITE_GOOGLE_CLIENT_ID` | — | Google OAuth **Web** client ID (public, safe for frontend). Same value as backend `GOOGLE_CLIENT_ID` |
 
-> Never commit `.env` files — only `.env.example` templates are tracked.
+> Never commit `.env` files — only `.env.example` templates are tracked. The Google client ID is a public identifier, not a secret; the client **secret** is never needed (ID-token flow) and must never be committed.
+
+## Google Sign-In Setup (one-time)
+
+1. [Google Cloud Console](https://console.cloud.google.com/) → create/select a project
+2. **APIs & Services → OAuth consent screen** → External → fill app name + support email
+3. **APIs & Services → Credentials → Create Credentials → OAuth client ID** → type **Web application**
+4. **Authorized JavaScript origins** (no redirect URIs needed — the ID-token flow is used):
+   - `http://localhost:5199`, `http://localhost:5173`, `http://localhost:5174` for dev
+   - your production domain (e.g. `https://app.example.com`) when deployed
+5. Put the client ID in `frontend/.env` (`VITE_GOOGLE_CLIENT_ID`) and `backend/.env` (`GOOGLE_CLIENT_ID`), then restart both servers
+
+The "Continue with Google" button renders Google's official account chooser, which lists every Google account signed into the browser plus "Use another account". First sign-in auto-creates an `agent` account — Google sign-in can never grant `admin`.
 
 ## Demo Credentials
 
