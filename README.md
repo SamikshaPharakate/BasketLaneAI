@@ -1,33 +1,212 @@
-# Basket Lane AI — Intelligent E-commerce Customer Support Agent
+# Basket Lane AI
 
-An enterprise-grade AI-powered e-commerce customer support platform featuring intent classification, RAG-style knowledge-base retrieval, order tracking, policy-checked refund/return/cancellation workflows with human-in-the-loop approval, prompt-injection defense, and full operational analytics.
+An enterprise-grade AI-powered e-commerce customer support platform. Basket Lane AI combines a React operations dashboard with a secure Node.js/Express REST API and MongoDB to deliver intent-aware chat support, order tracking, human-gated refund and return workflows, escalation management, a knowledge base, security monitoring, and analytics.
+
+## Features
+
+- **AI Support Chat** — intent classification (order tracking, refunds, cancellations, payments, products, returns, handoff, general), confidence scoring, order cards in chat, KB-grounded answers, suggested questions
+- **Order Management** — search, tracking, timeline, status updates
+- **Refund Management** — server-side eligibility checks, approve/reject/process lifecycle, full audit history, simulated payment execution (never real payments)
+- **Returns & Cancellations** — request creation, eligibility, review workflow with order side-effects
+- **Escalations** — priority levels, agent assignment, internal notes, resolve/reopen
+- **Knowledge Base** — article CRUD with categories, tags, publish/draft states, search
+- **Analytics** — real MongoDB aggregations: conversation trends, AI resolution rate, CSAT, refund/escalation breakdowns, CSV export
+- **Security Monitoring** — prompt-injection detection, blocked actions, failed-auth and permission-violation events
+- **Team & Settings** — admin user management, business/AI/refund/escalation configuration, notification preferences
+- **RBAC** — `admin`, `agent`, and `customer` roles with server-side enforcement and per-customer data isolation
+
+## Architecture
+
+```
+React SPA (Vite)  ──Axios/JWT──▶  Express REST API  ──▶  MongoDB (Mongoose)
+   pages + contexts                  controllers → services → models
+   centralized api client            JWT auth, Zod validation, rate limits,
+   mock mode (opt-in)                helmet, CORS, audit + security events
+```
+
+- **Frontend** (`frontend/`): React 18 + TypeScript + Vite + Tailwind + shadcn-style UI + Recharts. All pages consume a single `AppStoreContext` backed by `services/backendApi.ts` (typed client with backend→frontend mappers). Mock mode remains available via `VITE_USE_MOCK_API=true`.
+- **Backend** (`backend/`): layered `config / controllers / middleware / models / routes / services / validators / utils / types`.
+- **AI pipeline**: customer message → prompt-injection screen → intent classifier → tool-permission layer (`executeTool` enforces role + approval + audit) → safe response persisted to the conversation.
+
+## Tech Stack
+
+| Layer | Technologies |
+|---|---|
+| Frontend | React 18, TypeScript, Vite, Tailwind CSS, shadcn/ui, Lucide, React Router, Recharts, Axios, React Hook Form, Zod |
+| Backend | Node.js 22, Express, TypeScript, Mongoose, JWT, bcryptjs, Zod, Helmet, Morgan |
+| Database | MongoDB (local or Atlas) |
+| Testing | Vitest + Supertest (backend), Vitest (frontend, optional) |
 
 ## Repository Structure
 
 ```text
 BASKET LANE AI/
-├── frontend/               # React + TypeScript + Vite + Tailwind + shadcn/ui
-├── backend/                # Node.js + Express + TypeScript + Mongoose REST API
-├── docs/                   # Architecture, API contracts, security, & setup docs
-├── README.md
-└── .gitignore
+├── frontend/
+│   └── src/
+│       ├── components/        # Reusable UI (shadcn-style)
+│       ├── context/           # AuthContext, AppStoreContext, ThemeContext
+│       ├── lib/               # mockData (demo fallback), utils, validations
+│       ├── pages/             # auth, dashboard, chat, orders, refunds,
+│       │                      # returns, escalations, conversations,
+│       │                      # knowledge-base, analytics, security, settings
+│       ├── services/          # api.ts (axios), backendApi.ts, supportService.ts
+│       └── types/             # shared TypeScript interfaces
+├── backend/
+│   └── src/
+│       ├── config/            # env validation, database connection
+│       ├── controllers/       # thin HTTP handlers
+│       ├── middleware/        # auth, RBAC, validation, rate limiting, errors
+│       ├── models/            # Mongoose schemas
+│       ├── routes/            # Express routers
+│       ├── seed/              # demo data seeder
+│       ├── services/          # business logic + security/ (promptGuard,
+│       │                      # toolPermissions, toolActions)
+│       ├── tests/             # unit + integration suites
+│       ├── types/             # enums & shared types
+│       ├── utils/             # ApiError, helpers, asyncHandler, ownership
+│       └── validators/        # Zod schemas
+├── docs/                      # architecture & API notes
+└── README.md
 ```
 
-## Tech Stack
+## Installation
 
-- **Frontend:** React, TypeScript, Vite, Tailwind CSS, shadcn/ui, Lucide React, React Router, Recharts, Axios, React Hook Form, Zod
-- **Backend:** Node.js, Express.js, TypeScript, JWT, bcrypt, Mongoose
-- **Database:** MongoDB Atlas
-- **AI Layer:** Modular intent classification, KB retrieval, confidence scoring, safe tool execution, human escalation
-- **Testing:** Vitest, React Testing Library, Jest / Supertest
+### Prerequisites
 
-## Development Phases
+- Node.js ≥ 20
+- MongoDB running locally (`mongodb://127.0.0.1:27017`) or an Atlas connection string
+- npm
 
-1. **Phase 1 — Frontend:** UI shell, design system, auth views, and all 12 core module interfaces with validated forms and state handling.
-2. **Phase 2 — Backend:** Express + TypeScript REST API, JWT auth, RBAC middleware, and module controllers/services.
-3. **Phase 3 — Database:** MongoDB Atlas connection, Mongoose schemas, validation, and realistic seed data.
-4. **Phase 4 — AI Agent:** Modular AI pipeline (intent classifier, KB retriever, confidence scorer, safe tool gateway, escalation engine).
-5. **Phase 5 — Integration:** End-to-end frontend-to-backend integration replacing mock boundaries with live API calls.
-6. **Phase 6 — Security:** Prompt injection detection, input/output sanitization, rate limiting, audit logging, and strict RBAC enforcement.
-7. **Phase 7 — Testing:** Frontend unit/component tests (Vitest + RTL) and backend API/security tests (Supertest).
-8. **Phase 8 — Documentation & Deployment:** Complete setup guides, API docs, environment templates, and deployment readiness.
+### Backend
+
+```bash
+cd backend
+cp .env.example .env          # then edit values (see Environment Variables)
+npm install
+npm run seed                  # populate demo data (optional but recommended)
+npm run dev                   # http://localhost:5000
+```
+
+### Frontend
+
+```bash
+cd frontend
+cp .env.example .env          # defaults already point at localhost:5000/api
+npm install
+npm run dev                   # http://localhost:5173
+```
+
+## Environment Variables
+
+### `backend/.env`
+
+| Variable | Default | Description |
+|---|---|---|
+| `NODE_ENV` | `development` | Environment mode |
+| `PORT` | `5000` | API port |
+| `MONGO_URI` | `mongodb://127.0.0.1:27017/BasketLaneAI` | MongoDB connection string |
+| `JWT_SECRET` | — | **Required.** Strong random secret for signing JWTs |
+| `JWT_EXPIRES_IN` | `7d` | Token lifetime |
+| `CORS_ORIGIN` | `http://localhost:5173` | Comma-separated allowed origins |
+| `AI_CONFIDENCE_ESCALATION_THRESHOLD` | `0.65` | Below this, AI escalates to a human |
+| `REFUND_AUTO_ELIGIBILITY_MAX_DAYS` | `30` | Refund eligibility window |
+
+### `frontend/.env`
+
+| Variable | Default | Description |
+|---|---|---|
+| `VITE_API_BASE_URL` | `http://localhost:5000/api` | Backend API base URL |
+| `VITE_USE_MOCK_API` | `false` | Set `true` to run entirely on mock data |
+
+> Never commit `.env` files — only `.env.example` templates are tracked.
+
+## Demo Credentials
+
+Seeded by `npm run seed`:
+
+| Role | Email | Password |
+|---|---|---|
+| Admin | `admin@basketlane.ai` | `Admin@123` |
+| Support Agent | `agent1@basketlane.ai` | `Agent@123` |
+| Support Agent | `agent2@basketlane.ai` | `Agent@123` |
+
+The login page has one-click demo presets for admin and agent.
+
+## API Endpoints
+
+Base path: `/api` — all routes require `Authorization: Bearer <JWT>` except auth and public KB reads.
+
+| Domain | Endpoints |
+|---|---|
+| Auth | `POST /auth/register`, `POST /auth/login`, `GET /auth/me`, `POST /auth/logout` |
+| Orders | `GET /orders`, `GET /orders/:id`, `GET /orders/track/:orderId`, `POST /orders` (admin), `PATCH /orders/:id/status` |
+| Conversations | `GET/POST /conversations`, `GET/PATCH /conversations/:id`, `POST /conversations/:id/messages`, `DELETE /conversations/:id/messages`, `POST /conversations/:id/escalate` |
+| Refunds | `GET/POST /refunds`, `GET /refunds/:id`, `PATCH /refunds/:id/approve|reject|process` |
+| Returns | `GET/POST /returns`, `GET /returns/:id`, `PATCH /returns/:id/review` |
+| Escalations | `GET/POST /escalations`, `GET /escalations/:id`, `PATCH /:id/assign|resolve|reopen`, `POST /:id/notes` |
+| Knowledge | `GET /knowledge`, `GET /knowledge/:id`, `POST/PATCH/DELETE /knowledge/:id` |
+| Analytics | `GET /analytics/overview|conversations|ai-performance|refunds|escalations|orders` |
+| Security | `GET /security`, `GET /security/stats`, `PATCH /security/:id/status` |
+| Notifications | `GET /notifications`, `PATCH /notifications/:id/read`, `PATCH /notifications/read-all` |
+| Users | `GET /users/agents`, `GET /users` (admin), `PATCH/DELETE /users/:id` (admin) |
+| Settings | `GET/PATCH /settings` |
+| Health | `GET /`, `GET /health`, `GET /api/health` |
+
+Standard response envelope: `{ "success": true, "data": ... }` with `pagination` on list endpoints; errors return `{ "success": false, "message": "..." }` with proper HTTP status codes.
+
+## Database Setup
+
+Mongoose models with validated schemas, indexes, unique constraints, and ObjectId references: `User`, `Customer`, `Product`, `Order`, `Conversation` (embedded `Message`s), `Refund`, `ReturnRequest`, `Escalation`, `KnowledgeArticle`, `SecurityEvent`, `AuditLog`, `Notification`, `AppSettings`.
+
+```bash
+cd backend
+npm run seed     # drops & reseeds demo data
+```
+
+Data persists across restarts (verified by an automated disconnect/reconnect test).
+
+## Testing
+
+```bash
+cd backend
+npm test         # 79 tests: unit (promptGuard, toolPermissions, refundEligibility)
+                 # + integration (api, security, persistence, notifications)
+npm run typecheck
+npm run build
+
+cd frontend
+npm run build    # tsc -b && vite build
+```
+
+## Security Model
+
+- bcrypt password hashing (`passwordHash` never serialized)
+- JWT auth with role middleware (`admin` / `agent` / `customer`)
+- Customers are scoped to their own records; cross-customer access → 403 + `Unauthorized Access` security event
+- Layered prompt-injection guard on customer messages **and** retrieved KB content (instruction override, secret exfiltration, cross-tenant requests, role spoofing, encoded payloads)
+- AI actions flow through a tool-permission layer: role check → input validation → optional human approval → audit record. The AI can create *pending* refunds but can never approve them
+- Zod validation on every input, Helmet headers, CORS allowlist, per-route rate limiters (auth/chat/global), `SecurityEvent` + `AuditLog` trails
+- Admin self-registration is rejected — roles cannot be self-assigned
+
+## Screenshots
+
+> _Add screenshots of the dashboard, chat, refunds, and security pages here._
+
+## Known Limitations
+
+- AI "intelligence" is a deterministic intent classifier + KB matcher — no external LLM API key required; swapping in a real LLM is a future enhancement
+- Refund execution is simulated (`SIM-REF-*` references), never a real payment
+- Returns were added during integration; they are not part of the seeded demo volume
+- Team-member creation registers a real user account with a temporary password — there is no invite/password-reset email flow
+- Frontend has no automated test suite yet
+- Rate limiting is in-memory (per-process); use Redis for multi-instance deployments
+
+## Future Enhancements
+
+- Real LLM provider integration (OpenAI/Anthropic) behind the existing tool-permission gateway
+- WebSocket/SSE for live chat and agent dashboards
+- Payment gateway webhook for real refund execution
+- Email notifications for escalations and refund decisions
+- Multi-tenancy (per-store isolation)
+- Frontend component tests (Vitest + React Testing Library)
+- Docker Compose / cloud deployment manifests
