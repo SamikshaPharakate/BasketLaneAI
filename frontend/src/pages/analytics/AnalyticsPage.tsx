@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import { BarChart3, Bot, Download, Sparkles, Star, TrendingUp } from 'lucide-react';
 import {
   Bar,
@@ -26,9 +26,14 @@ import { downloadCsv } from '@/lib/utils';
 const INTENT_COLORS = ['#4338CA', '#7C3AED', '#16A34A', '#F59E0B', '#DC2626', '#0EA5E9'];
 
 export const AnalyticsPage: React.FC = () => {
-  const { conversations, escalations, pushToast, conversationTrends } = useAppStore();
+  const { conversations, escalations, pushToast, conversationTrends, loadTrends } = useAppStore();
   const [range, setRange] = useState<'7d' | '30d'>('7d');
   const chartData = conversationTrends.length > 0 ? conversationTrends : ANALYTICS_TRENDS;
+
+  // Refetch trend data whenever the range changes so charts/CSV reflect the selection
+  useEffect(() => {
+    void loadTrends(range === '7d' ? 7 : 30);
+  }, [range, loadTrends]);
 
   const intentData = useMemo(() => {
     const counts: Record<string, number> = {

@@ -45,6 +45,8 @@ interface AppStoreValue {
   simulatedError: string | null;
   analyticsOverview: Record<string, number> | null;
   conversationTrends: { date: string; conversations: number; aiResolved: number; escalated: number; csat: number }[];
+  trendDays: number;
+  loadTrends: (days: number) => Promise<void>;
   notifications: { _id: string; type: string; title: string; message: string; link?: string; read: boolean; createdAt: string }[];
   dismissToast: (id: string) => void;
   pushToast: (toast: Omit<ToastItem, 'id'>) => void;
@@ -102,6 +104,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [simulatedError, setSimulatedError] = useState<string | null>(null);
   const [analyticsOverview, setAnalyticsOverview] = useState<Record<string, number> | null>(null);
   const [conversationTrends, setConversationTrends] = useState<AppStoreValue['conversationTrends']>([]);
+  const [trendDays, setTrendDays] = useState(30);
   const [notifications, setNotifications] = useState<AppStoreValue['notifications']>([]);
   const sendLock = useRef<Set<string>>(new Set());
 
@@ -162,6 +165,19 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     void loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, live]);
+
+  const loadTrends = useCallback(async (days: number) => {
+    if (!live) {
+      setTrendDays(days);
+      return;
+    }
+    try {
+      setConversationTrends(await backendApi.analytics.trends(days));
+      setTrendDays(days);
+    } catch {
+      /* keep existing trends */
+    }
+  }, [live]);
 
   const refreshNotifications = useCallback(async () => {
     if (!live) return;
@@ -627,7 +643,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     <AppStoreContext.Provider
       value={{
         orders, refunds, returns, conversations, escalations, articles, securityEvents, teamMembers, settings, toasts,
-        isLoadingData, simulatedError, analyticsOverview, conversationTrends, notifications,
+        isLoadingData, simulatedError, analyticsOverview, conversationTrends, trendDays, loadTrends, notifications,
         dismissToast, pushToast, refreshData, clearSimulatedError, markAllNotificationsRead,
         reviewRefund, reviewReturn, createReturnRequest,
         assignEscalation, updateEscalationStatus, addEscalationNote,

@@ -26,10 +26,20 @@ import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { useAppStore } from '@/context/AppStoreContext';
+import { useAuth } from '@/context/AuthContext';
+import { AgentDashboard } from './AgentDashboard';
 import { ANALYTICS_TRENDS } from '@/lib/mockData';
 import { formatCurrency, formatShortDate } from '@/lib/utils';
 
 export const DashboardPage: React.FC = () => {
+  const { user } = useAuth();
+  if (user?.role === 'agent') {
+    return <AgentDashboard />;
+  }
+  return <AdminDashboard />;
+};
+
+const AdminDashboard: React.FC = () => {
   const navigate = useNavigate();
   const { conversations, orders, refunds, escalations, analyticsOverview, conversationTrends } = useAppStore();
 

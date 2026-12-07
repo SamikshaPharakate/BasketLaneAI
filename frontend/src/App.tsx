@@ -45,7 +45,14 @@ export const App: React.FC = () => (
               <Route path="/conversations" element={<ConversationsPage />} />
               <Route path="/knowledge-base" element={<KnowledgeBasePage />} />
               <Route path="/analytics" element={<AnalyticsPage />} />
-              <Route path="/security" element={<SecurityPage />} />
+              <Route
+                path="/security"
+                element={
+                  <ProtectedRoute allowedRoles={['admin']}>
+                    <SecurityPage />
+                  </ProtectedRoute>
+                }
+              />
               <Route
                 path="/settings"
                 element={
