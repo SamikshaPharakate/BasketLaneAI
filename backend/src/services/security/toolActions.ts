@@ -101,12 +101,20 @@ export function registerToolActions(): void {
     },
   });
 
-  // Only humans may approve/reject — AI is excluded by design
+  // Only admin humans may approve/reject — AI and support agents are excluded by design
   toolRegistry.register({
     name: 'refund.approve',
     description: 'Approve a pending refund request',
-    allowedRoles: ['admin', 'agent'],
+    allowedRoles: ['admin'],
     requiresHumanApproval: false,
+    async authorize(input, actor) {
+      const { refundId } = input as { refundId: string };
+      const refund = await Refund.findById(refundId).select('requestedByUserId').lean();
+      if (refund?.requestedByUserId && actor.id && String(refund.requestedByUserId) === String(actor.id)) {
+        return false;
+      }
+      return true;
+    },
     async execute(input, actor) {
       const { refundId } = input as { refundId: string };
       const refund = await Refund.findById(refundId);
@@ -118,7 +126,7 @@ export function registerToolActions(): void {
       refund.approvedBy = actor.id as never;
       refund.reviewedBy = actor.id as never;
       refund.reviewedByName = actor.name;
-      refund.history.push({ action: 'approved', actor: actor.name ?? 'agent', at: new Date() });
+      refund.history.push({ action: 'approved', actor: actor.name ?? 'admin', at: new Date() });
       await refund.save();
       return { refundId: String(refund._id), status: refund.status };
     },

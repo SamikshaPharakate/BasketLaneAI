@@ -15,6 +15,13 @@ import { scanUntrustedText } from './security/promptGuard.js';
 import { ensureToolActions } from './security/toolActions.js';
 import { executeTool } from './security/toolPermissions.js';
 
+interface ActorInfo {
+  id?: string;
+  name?: string;
+  email?: string;
+  role?: string;
+}
+
 export async function listConversations(query: {
   search?: string;
   status?: string;
@@ -22,17 +29,24 @@ export async function listConversations(query: {
   channel?: string;
   page?: number;
   limit?: number;
-}, scopeEmail?: string) {
+}, scopeEmail?: string, actor?: ActorInfo) {
   const { page, limit, skip } = getPagination(query as Record<string, unknown>);
   const filter: Record<string, unknown> = {};
+  const andFilters: Record<string, unknown>[] = [];
   if (scopeEmail) filter.customerEmail = scopeEmail;
+  if (actor?.role === 'agent' && actor.id) {
+    andFilters.push({
+      $or: [{ assignedAgentId: actor.id }, { assignedAgentId: { $exists: false } }, { assignedAgentId: null }],
+    });
+  }
   if (query.status) filter.status = query.status;
   if (query.intent) filter.intent = query.intent;
   if (query.channel) filter.channel = query.channel;
   if (query.search) {
     const rx = new RegExp(sanitizeLike(query.search), 'i');
-    filter.$or = [{ customerName: rx }, { customerEmail: rx }, { linkedOrderNumber: rx }];
+    andFilters.push({ $or: [{ customerName: rx }, { customerEmail: rx }, { linkedOrderNumber: rx }] });
   }
+  if (andFilters.length) filter.$and = andFilters;
   const [items, total] = await Promise.all([
     Conversation.find(filter)
       .select('-messages')
@@ -45,24 +59,36 @@ export async function listConversations(query: {
   return { items, total, page, limit };
 }
 
-async function assertConvScope(conv: { customerEmail?: string } | null, scopeEmail?: string) {
-  if (!scopeEmail) return;
-  if (!conv || conv.customerEmail?.toLowerCase() !== scopeEmail.toLowerCase()) {
+async function assertConvScope(conv: { customerEmail?: string; assignedAgentId?: unknown } | null, scopeEmail?: string, actor?: ActorInfo) {
+  if (scopeEmail) {
+    if (!conv || conv.customerEmail?.toLowerCase() !== scopeEmail.toLowerCase()) {
+      await SecurityEvent.create({
+        type: 'Unauthorized Access',
+        severity: 'High',
+        sourceUser: scopeEmail,
+        promptSnippet: 'Attempted access to conversation outside customer scope',
+        blockedAction: 'cross_customer_access',
+        status: 'Blocked',
+      });
+      throw ApiError.forbidden('You can only access your own conversations');
+    }
+  }
+  if (actor?.role === 'agent' && conv?.assignedAgentId && String(conv.assignedAgentId) !== String(actor.id)) {
     await SecurityEvent.create({
       type: 'Unauthorized Access',
       severity: 'High',
-      sourceUser: scopeEmail,
-      promptSnippet: 'Attempted access to conversation outside customer scope',
-      blockedAction: 'cross_customer_access',
+      sourceUser: actor.email,
+      promptSnippet: 'Agent attempted to access conversation assigned to another agent',
+      blockedAction: 'cross_agent_conversation_access',
       status: 'Blocked',
     });
-    throw ApiError.forbidden('You can only access your own conversations');
+    throw ApiError.forbidden('You can only access conversations assigned to you');
   }
 }
 
-export async function getConversation(id: string, scopeEmail?: string) {
+export async function getConversation(id: string, scopeEmail?: string, actor?: ActorInfo) {
   const conv = await Conversation.findById(id).lean();
-  await assertConvScope(conv, scopeEmail);
+  await assertConvScope(conv, scopeEmail, actor);
   if (!conv) throw ApiError.notFound('Conversation not found');
   // Hydrate order cards referenced by messages
   const orderIds = conv.messages
@@ -96,10 +122,16 @@ export async function createConversation(input: CreateConversationInput) {
   return getConversation(conv.id);
 }
 
-export async function updateConversation(id: string, input: UpdateConversationInput, scopeEmail?: string) {
+export async function updateConversation(id: string, input: UpdateConversationInput, scopeEmail?: string, actor?: ActorInfo) {
   const conv = await Conversation.findById(id);
-  await assertConvScope(conv, scopeEmail);
+  await assertConvScope(conv, scopeEmail, actor);
   if (!conv) throw ApiError.notFound('Conversation not found');
+  if (actor?.role === 'customer' && (input.status !== undefined || input.intent !== undefined || input.assignedAgentId !== undefined || input.linkedOrderNumber !== undefined)) {
+    throw ApiError.forbidden('Customers can only submit satisfaction ratings');
+  }
+  if (actor?.role === 'agent' && input.assignedAgentId !== undefined && String(input.assignedAgentId) !== String(actor.id)) {
+    throw ApiError.forbidden('Support agents can only self-assign conversations');
+  }
   const data: Record<string, unknown> = {};
   if (input.status !== undefined) {
     data.status = input.status;
@@ -112,19 +144,25 @@ export async function updateConversation(id: string, input: UpdateConversationIn
   if (input.assignedAgentId !== undefined) data.assignedAgentId = input.assignedAgentId;
   Object.assign(conv, data);
   await conv.save();
-  return getConversation(conv.id);
+  return getConversation(conv.id, scopeEmail, actor);
 }
 
 export async function addMessage(
   id: string,
   input: AddMessageInput,
-  actor?: { name: string; email?: string; role?: string },
+  actor?: { id?: string; name: string; email?: string; role?: string },
 ) {
   const conv = await Conversation.findById(id);
-  await assertConvScope(conv, actor?.role === 'customer' ? actor.email?.toLowerCase() : undefined);
+  await assertConvScope(conv, actor?.role === 'customer' ? actor.email?.toLowerCase() : undefined, actor);
   if (!conv) throw ApiError.notFound('Conversation not found');
   if (conv.status === 'Closed') {
     throw ApiError.conflict('Cannot add messages to a closed conversation');
+  }
+  if (actor?.role === 'customer' && input.sender !== 'customer') {
+    throw ApiError.forbidden('Customers can only send customer messages');
+  }
+  if ((actor?.role === 'agent' || actor?.role === 'admin') && (input.sender === 'ai' || input.sender === 'system')) {
+    throw ApiError.forbidden('Cannot spoof AI or system messages');
   }
 
   const isCustomer = input.sender === 'customer';
@@ -164,7 +202,7 @@ export async function addMessage(
         actionNotice: 'security_block',
       };
     } else {
-      aiReply = await aiRespond(conv, content);
+      aiReply = await aiRespond(conv, content, actor?.role);
       // Track intent/confidence on conversation
       if (aiReply.intent) conv.intent = aiReply.intent as typeof conv.intent;
       if (aiReply.confidence !== undefined) conv.confidence = aiReply.confidence;
@@ -236,9 +274,9 @@ export async function addMessage(
   return getConversation(conv.id);
 }
 
-export async function clearConversationMessages(id: string, scopeEmail?: string) {
+export async function clearConversationMessages(id: string, scopeEmail?: string, actor?: ActorInfo) {
   const conv = await Conversation.findById(id);
-  await assertConvScope(conv, scopeEmail);
+  await assertConvScope(conv, scopeEmail, actor);
   if (!conv) throw ApiError.notFound('Conversation not found');
   conv.messages = [];
   conv.status = 'Active';
@@ -251,12 +289,12 @@ export async function clearConversationMessages(id: string, scopeEmail?: string)
     createdAt: new Date(),
   });
   await conv.save();
-  return getConversation(conv.id);
+  return getConversation(conv.id, scopeEmail, actor);
 }
 
-export async function escalateConversation(id: string, reason: string, priority: string, scopeEmail?: string) {
+export async function escalateConversation(id: string, reason: string, priority: string, scopeEmail?: string, actor?: ActorInfo) {
   const conv = await Conversation.findById(id);
-  await assertConvScope(conv, scopeEmail);
+  await assertConvScope(conv, scopeEmail, actor);
   if (!conv) throw ApiError.notFound('Conversation not found');
   conv.status = 'Escalated';
   conv.escalatedAt = new Date();

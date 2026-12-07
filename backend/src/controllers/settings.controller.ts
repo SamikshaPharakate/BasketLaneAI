@@ -3,6 +3,7 @@ import { z } from 'zod';
 import * as settingsService from '../services/settings.service.js';
 import { sendSuccess } from '../utils/helpers.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { logAudit } from '../services/audit.service.js';
 
 const settingsPatchSchema = z
   .object({
@@ -61,5 +62,13 @@ export const get = asyncHandler(async (_req: Request, res: Response) => {
 
 export const update = asyncHandler(async (req: Request, res: Response) => {
   const parsed = settingsPatchSchema.parse(req.body);
-  sendSuccess(res, await settingsService.updateSettings(parsed));
+  const updated = await settingsService.updateSettings(parsed);
+  void logAudit({
+    actor: req.user,
+    action: 'settings.update',
+    entity: 'AppSettings',
+    metadata: { sections: Object.keys(parsed) },
+    req,
+  });
+  sendSuccess(res, updated);
 });

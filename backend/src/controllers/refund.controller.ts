@@ -18,6 +18,14 @@ export const getById = asyncHandler(async (req: Request, res: Response) => {
 
 export const create = asyncHandler(async (req: Request, res: Response) => {
   const refund = await refundService.createRefund(req.body, req.user);
+  void logAudit({
+    actor: req.user,
+    action: 'refund.create',
+    entity: 'Refund',
+    entityId: refund._id?.toString(),
+    metadata: { orderNumber: refund.orderNumber, amount: refund.amount, eligibility: refund.eligibility },
+    req,
+  });
   sendCreated(res, refund);
 });
 

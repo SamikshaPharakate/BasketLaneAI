@@ -1,11 +1,20 @@
 import type { Request, Response } from 'express';
+import bcrypt from 'bcryptjs';
 import { z } from 'zod';
 import * as userService from '../services/auth.service.js';
 import { User } from '../models/User.js';
 import { ApiError } from '../utils/ApiError.js';
-import { sendSuccess, sendNoContent } from '../utils/helpers.js';
+import { sendCreated, sendSuccess, sendNoContent, publicUser } from '../utils/helpers.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { logAudit } from '../services/audit.service.js';
+
+const createUserSchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(255),
+  password: z.string().min(8).max(128).regex(/[A-Za-z]/).regex(/[0-9]/).optional(),
+  role: z.enum(['admin', 'agent']).default('agent'),
+  department: z.string().trim().max(100).optional(),
+});
 
 const updateUserSchema = z.object({
   name: z.string().trim().min(2).max(100).optional(),
@@ -16,11 +25,45 @@ const updateUserSchema = z.object({
 
 export const listAgents = asyncHandler(async (_req: Request, res: Response) => {
   const users = await userService.listUsers();
-  sendSuccess(res, users.filter((u) => u.status === 'active'));
+  sendSuccess(
+    res,
+    users
+      .filter((u) => u.status === 'active' && (u.role === 'agent' || u.role === 'admin'))
+      .map((u) => ({
+        id: u.id,
+        name: u.name,
+        role: u.role,
+        department: u.department,
+        status: u.status,
+      })),
+  );
 });
 
 export const listAll = asyncHandler(async (_req: Request, res: Response) => {
   sendSuccess(res, await userService.listUsers());
+});
+
+export const create = asyncHandler(async (req: Request, res: Response) => {
+  const input = createUserSchema.parse(req.body);
+  const existing = await User.findOne({ email: input.email.toLowerCase() });
+  if (existing) throw ApiError.conflict('An account with this email already exists');
+  const passwordHash = await bcrypt.hash(input.password ?? 'TempPass123', 12);
+  const user = await User.create({
+    name: input.name,
+    email: input.email.toLowerCase(),
+    passwordHash,
+    role: input.role,
+    department: input.department ?? (input.role === 'admin' ? 'AI Operations' : 'Customer Support'),
+  });
+  void logAudit({
+    actor: req.user,
+    action: 'user.create',
+    entity: 'User',
+    entityId: String(user._id),
+    metadata: { email: user.email, role: user.role },
+    req,
+  });
+  sendCreated(res, publicUser(user.toObject()));
 });
 
 export const update = asyncHandler(async (req: Request, res: Response) => {

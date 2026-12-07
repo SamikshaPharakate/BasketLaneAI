@@ -30,9 +30,9 @@ export async function listArticles(query: {
   return { items, total, page, limit };
 }
 
-export async function getArticle(id: string) {
+export async function getArticle(id: string, publishedOnly = false) {
   const article = await KnowledgeArticle.findById(id).lean();
-  if (!article) throw ApiError.notFound('Article not found');
+  if (!article || (publishedOnly && article.status !== 'Published')) throw ApiError.notFound('Article not found');
   return article;
 }
 

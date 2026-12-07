@@ -1,9 +1,9 @@
 import { Router } from 'express';
 import * as analyticsController from '../controllers/analytics.controller.js';
-import { authenticate } from '../middleware/auth.js';
+import { authenticate, authorize } from '../middleware/auth.js';
 
 const router = Router();
-router.use(authenticate);
+router.use(authenticate, authorize('admin'));
 
 router.get('/overview', analyticsController.overview);
 router.get('/conversations', analyticsController.conversations);

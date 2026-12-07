@@ -10,8 +10,8 @@ router.use(authenticate);
 router.get('/', validate(refundQuerySchema, 'query'), refundController.list);
 router.get('/:id', refundController.getById);
 router.post('/', authorize('admin', 'agent'), validate(createRefundSchema), refundController.create);
-router.patch('/:id/approve', authorize('admin', 'agent'), validate(reviewRefundSchema), refundController.approve);
-router.patch('/:id/reject', authorize('admin', 'agent'), validate(reviewRefundSchema), refundController.reject);
+router.patch('/:id/approve', authorize('admin'), validate(reviewRefundSchema), refundController.approve);
+router.patch('/:id/reject', authorize('admin'), validate(reviewRefundSchema), refundController.reject);
 router.patch('/:id/process', authorize('admin'), refundController.process);
 
 export default router;

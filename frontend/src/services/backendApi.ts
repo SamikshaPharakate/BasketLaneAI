@@ -382,6 +382,8 @@ export const backendApi = {
   refunds: {
     list: async (params: Record<string, string | undefined> = {}) =>
       (await getList<BackendRefund>('/refunds', params)).map(mapRefund),
+    create: async (input: { orderNumber: string; amount: number; reason: string }) =>
+      mapRefund((await apiClient.post<{ data: BackendRefund }>('/refunds', input)).data.data),
     review: async (id: string, decision: 'Approved' | 'Rejected', note: string) =>
       mapRefund(
         (await apiClient.patch<{ data: BackendRefund }>(`/refunds/${id}/${decision.toLowerCase()}`, { note })).data.data,
@@ -431,17 +433,24 @@ export const backendApi = {
     },
   },
 
-  // Security
+  // Security & Audit Logs
   security: {
     list: async (params: Record<string, string | undefined> = {}) =>
       (await getList<BackendSecurityEvent>('/security', params)).map(mapSecurityEvent),
     updateStatus: async (id: string, status: SecurityEvent['status']) =>
       mapSecurityEvent((await apiClient.patch<{ data: BackendSecurityEvent }>(`/security/${id}/status`, { status })).data.data),
+    auditLogs: async (params: Record<string, string | undefined> = {}) =>
+      getList<{ _id: string; actorEmail?: string; actorRole?: string; action: string; entity: string; entityId?: string; ip?: string; createdAt: string; metadata?: Record<string, unknown> }>('/audit-logs', params),
   },
 
   // Users / team
   users: {
+    agents: async () => (await apiClient.get<{ data: BackendUser[] }>('/users/agents')).data.data.map(mapUser),
     list: async () => (await getList<BackendUser>('/users')).map(mapUser),
+    create: async (input: { name: string; email: string; role: 'admin' | 'agent'; department?: string; password?: string }) => {
+      const res = await apiClient.post<{ data: BackendUser }>('/users', input);
+      return mapUser(res.data.data);
+    },
     update: async (id: string, patch: { name?: string; role?: User['role']; department?: string; status?: 'active' | 'inactive' }) => {
       const res = await apiClient.patch<{ data: BackendUser }>(`/users/${id}`, patch);
       return mapUser(res.data.data);

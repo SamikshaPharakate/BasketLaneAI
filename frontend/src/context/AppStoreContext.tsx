@@ -55,6 +55,7 @@ interface AppStoreValue {
   markAllNotificationsRead: () => Promise<void>;
 
   reviewRefund: (refundId: string, decision: 'Approved' | 'Rejected', note: string) => Promise<void>;
+  createRefundRequest: (input: { orderNumber: string; amount: number; reason: string }) => Promise<void>;
   reviewReturn: (returnId: string, decision: 'Approved' | 'Rejected' | 'Completed') => Promise<void>;
   createReturnRequest: (input: { orderNumber: string; type: 'Return' | 'Cancellation'; reason: string; itemCondition: string }) => Promise<void>;
 
@@ -125,6 +126,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     if (!live || !isAuthenticated) return;
     setIsLoadingData(true);
     setSimulatedError(null);
+    const isAdmin = user?.role === 'admin';
     try {
       const [o, r, ret, c, e, a, s, u, set_, an, tr, noti] = await Promise.all([
         backendApi.orders.list(),
@@ -133,11 +135,11 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         backendApi.conversations.list(),
         backendApi.escalations.list(),
         backendApi.knowledge.list(),
-        user?.role === 'admin' ? backendApi.security.list() : Promise.resolve([]),
-        backendApi.users.list().catch(() => []),
-        backendApi.settings.get().catch(() => null),
-        backendApi.analytics.overview().catch(() => null),
-        backendApi.analytics.trends(30).catch(() => []),
+        isAdmin ? backendApi.security.list() : Promise.resolve([]),
+        isAdmin ? backendApi.users.list().catch(() => []) : backendApi.users.agents().catch(() => []),
+        isAdmin ? backendApi.settings.get().catch(() => null) : Promise.resolve(null),
+        isAdmin ? backendApi.analytics.overview().catch(() => null) : Promise.resolve(null),
+        isAdmin ? backendApi.analytics.trends(trendDays).catch(() => []) : Promise.resolve([]),
         backendApi.notifications.list().catch(() => []),
       ]);
       setOrders(o);
@@ -167,7 +169,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   }, [isAuthenticated, live]);
 
   const loadTrends = useCallback(async (days: number) => {
-    if (!live) {
+    if (!live || user?.role !== 'admin') {
       setTrendDays(days);
       return;
     }
@@ -177,7 +179,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     } catch {
       /* keep existing trends */
     }
-  }, [live]);
+  }, [live, user?.role]);
 
   const refreshNotifications = useCallback(async () => {
     if (!live) return;
@@ -213,6 +215,10 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setConversations((prev) => prev.map((c) => (c.id === conv.id ? conv : c)));
 
   const reviewRefund = async (refundId: string, decision: 'Approved' | 'Rejected', note: string) => {
+    if (user?.role !== 'admin') {
+      pushToast({ title: 'Admin approval required', description: 'Only administrators can approve or reject refund requests.', variant: 'error' });
+      return;
+    }
     if (!live) {
       const now = new Date().toISOString();
       let orderNum = '';
@@ -228,6 +234,37 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       pushToast({ title: `Refund ${decision.toLowerCase()}`, variant: decision === 'Approved' ? 'success' : 'warning' });
     } catch (err) {
       pushToast({ title: 'Refund review failed', description: err instanceof Error ? err.message : undefined, variant: 'error' });
+    }
+  };
+
+  const createRefundRequest = async (input: { orderNumber: string; amount: number; reason: string }) => {
+    if (!live) {
+      const order = orders.find((o) => o.orderNumber.toUpperCase() === input.orderNumber.toUpperCase());
+      const now = new Date().toISOString();
+      const item: RefundRequest = {
+        id: `REF-${Math.floor(310 + Math.random() * 600)}`,
+        orderNumber: order?.orderNumber ?? input.orderNumber.toUpperCase(),
+        customerName: order?.customerName ?? 'Customer',
+        customerEmail: order?.customerEmail ?? 'customer@example.com',
+        amount: input.amount,
+        reason: input.reason,
+        eligibility: input.amount > 500 ? 'Needs Review' : 'Eligible',
+        eligibilityNote: input.amount > 500 ? 'Exceeds threshold; requires admin review.' : 'Within refund policy window.',
+        status: 'Pending Approval',
+        requestedBy: 'Support Agent',
+        createdAt: now,
+        updatedAt: now,
+      };
+      setRefunds((prev) => [item, ...prev]);
+      pushToast({ title: 'Refund request created', description: `Queued ${item.id} for Admin approval.`, variant: 'success' });
+      return;
+    }
+    try {
+      const created = await backendApi.refunds.create(input);
+      setRefunds(await backendApi.refunds.list());
+      pushToast({ title: 'Refund request created', description: `Queued ${created.id} for Admin approval.`, variant: 'success' });
+    } catch (err) {
+      pushToast({ title: 'Create refund failed', description: err instanceof Error ? err.message : undefined, variant: 'error' });
     }
   };
 
@@ -586,9 +623,12 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       return;
     }
     try {
-      // Team members are user accounts — register via auth API then refresh list
-      const { authService } = await import('@/services/supportService');
-      await authService.register({ name: values.name, email: values.email, password: 'TempPass123', role: values.role === 'admin' ? 'agent' : values.role, department: values.department } as never);
+      await backendApi.users.create({
+        name: values.name,
+        email: values.email,
+        role: values.role,
+        department: values.department,
+      });
       setTeamMembers(await backendApi.users.list().catch(() => teamMembers));
       pushToast({ title: `${values.name} added to team`, variant: 'success' });
     } catch (err) {
@@ -645,7 +685,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         orders, refunds, returns, conversations, escalations, articles, securityEvents, teamMembers, settings, toasts,
         isLoadingData, simulatedError, analyticsOverview, conversationTrends, trendDays, loadTrends, notifications,
         dismissToast, pushToast, refreshData, clearSimulatedError, markAllNotificationsRead,
-        reviewRefund, reviewReturn, createReturnRequest,
+        reviewRefund, createRefundRequest, reviewReturn, createReturnRequest,
         assignEscalation, updateEscalationStatus, addEscalationNote,
         sendChatMessage, hydrateConversation, createNewConversation, clearConversationMessages, escalateConversation, closeConversation, updateOrderStatus,
         createArticle, updateArticle, deleteArticle, toggleArticleStatus,

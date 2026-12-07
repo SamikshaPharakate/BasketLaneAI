@@ -22,6 +22,7 @@ export const track = asyncHandler(async (req: Request, res: Response) => {
 
 export const create = asyncHandler(async (req: Request, res: Response) => {
   const order = await orderService.createOrder(req.body);
+  void logAudit({ actor: req.user, action: 'order.create', entity: 'Order', entityId: order._id?.toString(), metadata: { orderNumber: order.orderNumber }, req });
   sendCreated(res, order);
 });
 

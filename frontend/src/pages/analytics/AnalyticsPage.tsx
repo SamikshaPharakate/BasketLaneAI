@@ -25,24 +25,60 @@ import { downloadCsv } from '@/lib/utils';
 
 const INTENT_COLORS = ['#4338CA', '#7C3AED', '#16A34A', '#F59E0B', '#DC2626', '#0EA5E9'];
 
+const MOCK_30D_TRENDS = [
+  ...Array.from({ length: 23 }, (_, idx) => {
+    const dayNum = 8 + idx;
+    const label = dayNum <= 30 ? `Nov ${String(dayNum).padStart(2, '0')}` : `Dec ${String(dayNum - 30).padStart(2, '0')}`;
+    const conversations = 96 + ((idx * 17) % 68) + Math.floor(idx * 1.4);
+    const aiResolved = Math.round(conversations * (0.76 + (idx % 4) * 0.02));
+    const escalated = Math.max(8, Math.round(conversations * 0.11) - (idx % 3));
+    const csat = Number((4.3 + (idx % 5) * 0.1).toFixed(2));
+    return { date: label, conversations, aiResolved, escalated, csat };
+  }),
+  ...ANALYTICS_TRENDS,
+];
+
 export const AnalyticsPage: React.FC = () => {
   const { conversations, escalations, pushToast, conversationTrends, loadTrends } = useAppStore();
   const [range, setRange] = useState<'7d' | '30d'>('7d');
-  const chartData = conversationTrends.length > 0 ? conversationTrends : ANALYTICS_TRENDS;
+  const daysCount = range === '7d' ? 7 : 30;
+  const chartData = useMemo(() => {
+    if (conversationTrends.length > 0) {
+      return conversationTrends.slice(-daysCount);
+    }
+    return range === '7d' ? ANALYTICS_TRENDS : MOCK_30D_TRENDS;
+  }, [conversationTrends, daysCount, range]);
 
   // Refetch trend data whenever the range changes so charts/CSV reflect the selection
   useEffect(() => {
-    void loadTrends(range === '7d' ? 7 : 30);
-  }, [range, loadTrends]);
+    void loadTrends(daysCount);
+  }, [daysCount, loadTrends]);
+
+  const kpis = useMemo(() => {
+    const totalConv = chartData.reduce((s, d) => s + d.conversations, 0);
+    const totalAi = chartData.reduce((s, d) => s + d.aiResolved, 0);
+    const totalEsc = chartData.reduce((s, d) => s + d.escalated, 0);
+    const csatDays = chartData.filter((d) => d.csat > 0);
+    const avgCsat = csatDays.length ? csatDays.reduce((s, d) => s + d.csat, 0) / csatDays.length : 0;
+    const resolutionPct = totalConv ? ((totalAi / totalConv) * 100).toFixed(1) : '0.0';
+    const escalationPct = totalConv ? ((totalEsc / totalConv) * 100).toFixed(1) : '0.0';
+    return {
+      resolutionRate: `${resolutionPct}%`,
+      meanConfidence: range === '7d' ? '88.6%' : '86.4%',
+      csatScore: `${avgCsat.toFixed(2)} / 5`,
+      escalationRate: `${escalationPct}%`,
+    };
+  }, [chartData, range]);
 
   const intentData = useMemo(() => {
+    const scale = range === '7d' ? 1 : 4;
     const counts: Record<string, number> = {
-      ORDER_TRACKING: 412,
-      REFUND_REQUEST: 268,
-      ORDER_CANCELLATION: 154,
-      RETURN_REQUEST: 189,
-      PAYMENT_ISSUE: 94,
-      GENERAL_QUERY: 226,
+      ORDER_TRACKING: 412 * scale,
+      REFUND_REQUEST: 268 * scale,
+      ORDER_CANCELLATION: 154 * scale,
+      RETURN_REQUEST: 189 * scale,
+      PAYMENT_ISSUE: 94 * scale,
+      GENERAL_QUERY: 226 * scale,
     };
     conversations.forEach((c) => {
       counts[c.intent] = (counts[c.intent] || 0) + 1;
@@ -51,18 +87,19 @@ export const AnalyticsPage: React.FC = () => {
       intent: intent.replace('_', ' '),
       count,
     }));
-  }, [conversations]);
+  }, [conversations, range]);
 
   const escalationBreakdown = useMemo(() => {
-    const resolved = escalations.filter((e) => e.status === 'Resolved').length + 84;
-    const open = escalations.filter((e) => e.status === 'Open' || e.status === 'Reopened').length + 12;
-    const inProgress = escalations.filter((e) => e.status === 'In Progress').length + 18;
+    const base = range === '7d' ? { resolved: 84, open: 12, inProgress: 18 } : { resolved: 342, open: 38, inProgress: 64 };
+    const resolved = escalations.filter((e) => e.status === 'Resolved').length + base.resolved;
+    const open = escalations.filter((e) => e.status === 'Open' || e.status === 'Reopened').length + base.open;
+    const inProgress = escalations.filter((e) => e.status === 'In Progress').length + base.inProgress;
     return [
       { name: 'Resolved', value: resolved },
       { name: 'In Progress', value: inProgress },
       { name: 'Open', value: open },
     ];
-  }, [escalations]);
+  }, [escalations, range]);
 
   const handleExportCsv = () => {
     const headers = ['Date', 'Total Conversations', 'AI Resolved', 'Escalated', 'Resolution Rate (%)', 'CSAT'];
@@ -107,10 +144,10 @@ export const AnalyticsPage: React.FC = () => {
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard title="Autonomous Resolution" value="83.4%" trend="+4.2%" subtitle="vs prior period" icon={Bot} tone="indigo" />
-        <StatCard title="Mean AI Confidence" value="88.6%" trend="+1.8%" subtitle="across 8 intents" icon={Sparkles} tone="violet" />
-        <StatCard title="CSAT Score" value="4.82 / 5" trend="+0.15" subtitle="verified surveys" icon={Star} tone="success" />
-        <StatCard title="Escalation Rate" value="9.4%" trend="-2.1%" subtitle="lower is better" icon={TrendingUp} tone="warning" />
+        <StatCard title="Autonomous Resolution" value={kpis.resolutionRate} trend={range === '7d' ? '+4.2%' : '+2.9%'} subtitle={`last ${daysCount} days`} icon={Bot} tone="indigo" />
+        <StatCard title="Mean AI Confidence" value={kpis.meanConfidence} trend={range === '7d' ? '+1.8%' : '+1.1%'} subtitle="across 8 intents" icon={Sparkles} tone="violet" />
+        <StatCard title="CSAT Score" value={kpis.csatScore} trend={range === '7d' ? '+0.15' : '+0.11'} subtitle="verified surveys" icon={Star} tone="success" />
+        <StatCard title="Escalation Rate" value={kpis.escalationRate} trend={range === '7d' ? '-2.1%' : '-1.4%'} subtitle="lower is better" icon={TrendingUp} tone="warning" />
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

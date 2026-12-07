@@ -66,10 +66,10 @@ export const RegisterPage: React.FC = () => {
           <div className="flex h-10 w-10 items-center justify-center rounded-xl bg-gradient-to-br from-indigo-brand to-violet-brand text-white">
             <Bot className="h-5 w-5" />
           </div>
-          <div>
-            <h1 className="text-xl font-bold text-foreground">Create Basket Lane AI Account</h1>
-            <p className="text-xs text-muted-foreground">Onboard as an Administrator or Support Agent</p>
-          </div>
+            <div>
+              <h1 className="text-xl font-bold text-foreground">Create Basket Lane AI Account</h1>
+              <p className="text-xs text-muted-foreground">Onboard as a Support Agent (Admin accounts are provisioned by an Admin)</p>
+            </div>
         </div>
 
         {submitError && (
@@ -93,8 +93,8 @@ export const RegisterPage: React.FC = () => {
               <Label htmlFor="role">Role</Label>
               <Select id="role" {...register('role')}>
                 <option value="agent">Support Agent</option>
-                <option value="admin">Administrator</option>
               </Select>
+              <p className="text-[11px] text-muted-foreground">Admin access can only be granted by an existing Admin.</p>
               {errors.role && <p className="text-xs text-destructive">{errors.role.message}</p>}
             </div>
           </div>

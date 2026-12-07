@@ -1,5 +1,5 @@
-import React, { useMemo, useState } from 'react';
-import { CheckCircle2, Eye, Lock, Search, ShieldAlert, ShieldCheck } from 'lucide-react';
+import React, { useEffect, useMemo, useState } from 'react';
+import { CheckCircle2, Eye, FileText, Lock, Search, ShieldAlert, ShieldCheck } from 'lucide-react';
 import { EmptyState } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Pagination } from '@/components/common/Pagination';
@@ -11,19 +11,43 @@ import { Dialog } from '@/components/ui/dialog';
 import { Input } from '@/components/ui/input';
 import { Select } from '@/components/ui/select';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { Tabs } from '@/components/ui/tabs';
 import { useAppStore } from '@/context/AppStoreContext';
+import { USE_MOCK_API } from '@/services/api';
+import { backendApi } from '@/services/backendApi';
 import { formatDateTime } from '@/lib/utils';
 import { SecurityEvent } from '@/types';
 
 const PAGE_SIZE = 5;
 
+interface AuditLogRow {
+  _id: string;
+  actorEmail?: string;
+  actorRole?: string;
+  action: string;
+  entity: string;
+  entityId?: string;
+  ip?: string;
+  createdAt: string;
+}
+
 export const SecurityPage: React.FC = () => {
   const { securityEvents, updateSecurityEventStatus } = useAppStore();
+  const [activeTab, setActiveTab] = useState<'events' | 'audit'>('events');
+  const [auditLogs, setAuditLogs] = useState<AuditLogRow[]>([]);
   const [search, setSearch] = useState('');
   const [severityFilter, setSeverityFilter] = useState('ALL');
   const [typeFilter, setTypeFilter] = useState('ALL');
   const [page, setPage] = useState(1);
   const [inspectTarget, setInspectTarget] = useState<SecurityEvent | null>(null);
+
+  useEffect(() => {
+    if (activeTab !== 'audit' || USE_MOCK_API) return;
+    void backendApi.security
+      .auditLogs({ limit: '50' })
+      .then(setAuditLogs)
+      .catch(() => setAuditLogs([]));
+  }, [activeTab]);
 
   const filtered = useMemo(() => {
     const q = search.trim().toLowerCase();
@@ -75,6 +99,56 @@ export const SecurityPage: React.FC = () => {
         />
       </div>
 
+      <Tabs
+        value={activeTab}
+        onChange={setActiveTab}
+        options={[
+          { value: 'events', label: 'Security Events', count: securityEvents.length },
+          { value: 'audit', label: 'Audit Logs', count: auditLogs.length },
+        ]}
+      />
+
+      {activeTab === 'audit' ? (
+        auditLogs.length === 0 ? (
+          <EmptyState
+            icon={FileText}
+            title="No audit log entries yet"
+            description="Sensitive actions (refund approvals, role updates, settings changes, and RBAC denials) are recorded here in live mode."
+          />
+        ) : (
+          <Card className="overflow-hidden">
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Timestamp</TableHead>
+                  <TableHead>Actor</TableHead>
+                  <TableHead>Action</TableHead>
+                  <TableHead>Entity</TableHead>
+                  <TableHead>IP</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {auditLogs.map((log) => (
+                  <TableRow key={log._id}>
+                    <TableCell className="text-xs text-muted-foreground">{formatDateTime(log.createdAt)}</TableCell>
+                    <TableCell className="text-xs">
+                      <p className="font-medium text-foreground">{log.actorEmail || 'system'}</p>
+                      <p className="capitalize text-muted-foreground">{log.actorRole || 'system'}</p>
+                    </TableCell>
+                    <TableCell className="font-mono text-xs font-semibold text-primary">{log.action}</TableCell>
+                    <TableCell className="text-xs text-foreground">
+                      {log.entity}
+                      {log.entityId ? ` (${log.entityId.slice(-6)})` : ''}
+                    </TableCell>
+                    <TableCell className="font-mono text-xs text-muted-foreground">{log.ip || '—'}</TableCell>
+                  </TableRow>
+                ))}
+              </TableBody>
+            </Table>
+          </Card>
+        )
+      ) : (
+        <>
       <Card className="p-4">
         <div className="grid grid-cols-1 gap-3 md:grid-cols-4">
           <div className="relative md:col-span-2">
@@ -194,6 +268,8 @@ export const SecurityPage: React.FC = () => {
             onPageChange={setPage}
           />
         </Card>
+      )}
+        </>
       )}
 
       <Dialog

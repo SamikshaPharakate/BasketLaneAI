@@ -65,9 +65,9 @@ export const AgentDashboard: React.FC = () => {
           onClick={() => navigate('/escalations')}
         />
         <StatCard
-          title="Pending Refund Approvals"
+          title="Pending Refund Requests"
           value={pendingRefunds.length}
-          subtitle="Awaiting review"
+          subtitle="Awaiting admin approval"
           icon={RotateCcw}
           tone={pendingRefunds.length > 0 ? 'warning' : 'indigo'}
           onClick={() => navigate('/refunds')}
@@ -131,11 +131,11 @@ export const AgentDashboard: React.FC = () => {
           <Card>
             <CardHeader className="flex flex-row items-center justify-between">
               <div>
-                <CardTitle>Refund Approval Queue</CardTitle>
-                <CardDescription>Pending requests you can review</CardDescription>
+                <CardTitle>Pending Refund Requests</CardTitle>
+                <CardDescription>Submitted requests awaiting admin approval</CardDescription>
               </div>
               <Button variant="ghost" size="sm" onClick={() => navigate('/refunds')}>
-                Review <ArrowRight className="h-3.5 w-3.5" />
+                View <ArrowRight className="h-3.5 w-3.5" />
               </Button>
             </CardHeader>
             <CardContent className="space-y-3">

@@ -295,11 +295,14 @@ describe('knowledge base', () => {
 });
 
 describe('analytics & security & settings', () => {
-  it('analytics endpoints return data', async () => {
+  it('analytics endpoints return data for admin and reject agent with 403', async () => {
     for (const ep of ['overview', 'conversations', 'ai-performance', 'refunds', 'escalations']) {
-      const res = await request(app).get(`/api/analytics/${ep}`).set(auth(agentToken));
-      expect(res.status).toBe(200);
-      expect(res.body.success).toBe(true);
+      const adminRes = await request(app).get(`/api/analytics/${ep}`).set(auth(adminToken));
+      expect(adminRes.status).toBe(200);
+      expect(adminRes.body.success).toBe(true);
+
+      const agentRes = await request(app).get(`/api/analytics/${ep}`).set(auth(agentToken));
+      expect(agentRes.status).toBe(403);
     }
   });
 

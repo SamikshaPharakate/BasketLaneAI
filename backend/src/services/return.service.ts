@@ -1,6 +1,7 @@
 import { ApiError } from '../utils/ApiError.js';
 import { ReturnRequest } from '../models/ReturnRequest.js';
 import { Order } from '../models/Order.js';
+import { SecurityEvent } from '../models/SecurityEvent.js';
 import type { z } from 'zod';
 import type { createReturnSchema, reviewReturnSchema } from '../validators/return.validator.js';
 type CreateReturnInput = z.infer<typeof createReturnSchema>;
@@ -8,9 +9,13 @@ type ReviewReturnInput = z.infer<typeof reviewReturnSchema>;
 import { getPagination, sanitizeLike } from '../utils/helpers.js';
 import type { ReturnStatus } from '../types/index.js';
 
-export async function listReturns(query: { search?: string; status?: string; type?: string; page?: number; limit?: number }) {
+export async function listReturns(
+  query: { search?: string; status?: string; type?: string; page?: number; limit?: number },
+  scopeEmail?: string,
+) {
   const { page, limit, skip } = getPagination(query as Record<string, unknown>);
   const filter: Record<string, unknown> = {};
+  if (scopeEmail) filter.customerEmail = scopeEmail;
   if (query.status) filter.status = query.status;
   if (query.type) filter.type = query.type;
   if (query.search) {
@@ -24,15 +29,37 @@ export async function listReturns(query: { search?: string; status?: string; typ
   return { items, total, page, limit };
 }
 
-export async function getReturn(id: string) {
+export async function getReturn(id: string, scopeEmail?: string) {
   const ret = await ReturnRequest.findById(id).lean();
+  if (scopeEmail && (!ret || ret.customerEmail?.toLowerCase() !== scopeEmail.toLowerCase())) {
+    await SecurityEvent.create({
+      type: 'Unauthorized Access',
+      severity: 'High',
+      sourceUser: scopeEmail,
+      promptSnippet: 'Attempted access to return request outside customer scope',
+      blockedAction: 'cross_customer_access',
+      status: 'Blocked',
+    });
+    throw ApiError.forbidden('You can only access your own return requests');
+  }
   if (!ret) throw ApiError.notFound('Return request not found');
   return ret;
 }
 
-export async function createReturn(input: CreateReturnInput, actor?: { name?: string; email?: string }) {
+export async function createReturn(input: CreateReturnInput, actor?: { name?: string; email?: string; role?: string }) {
   const order = await Order.findOne({ orderNumber: input.orderNumber.toUpperCase() });
   if (!order) throw ApiError.notFound('Order not found');
+  if (actor?.role === 'customer' && order.customerEmail?.toLowerCase() !== actor.email?.toLowerCase()) {
+    await SecurityEvent.create({
+      type: 'Unauthorized Access',
+      severity: 'High',
+      sourceUser: actor.email,
+      promptSnippet: `Customer attempted return request for order ${order.orderNumber}`,
+      blockedAction: 'cross_customer_access',
+      status: 'Blocked',
+    });
+    throw ApiError.forbidden('You can only request returns for your own orders');
+  }
   const cancellable = ['Processing', 'Packed'].includes(order.deliveryStatus);
   const eligibility =
     input.type === 'Cancellation' && !cancellable ? 'Ineligible' : order.paymentStatus === 'Refunded' ? 'Ineligible' : 'Eligible';

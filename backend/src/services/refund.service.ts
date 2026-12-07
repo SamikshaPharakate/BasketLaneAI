@@ -58,7 +58,7 @@ export async function createRefund(input: CreateRefundInput, user?: { id: string
     // Still record the request for audit, but flag it ineligible
   }
 
-  const requestedBy = input.requestedBy ?? (user?.role === 'agent' || user?.role === 'admin' ? 'Support Agent' : 'Customer');
+  const requestedBy = user?.role === 'agent' || user?.role === 'admin' ? 'Support Agent' : 'Customer';
   const refund = await Refund.create({
     orderId: order._id,
     orderNumber: order.orderNumber,
@@ -87,6 +87,9 @@ export async function createRefund(input: CreateRefundInput, user?: { id: string
 export async function approveRefund(id: string, reviewer: { id: string; name: string }, input: ReviewRefundInput) {
   const refund = await Refund.findById(id);
   if (!refund) throw ApiError.notFound('Refund request not found');
+  if (refund.requestedByUserId && String(refund.requestedByUserId) === String(reviewer.id)) {
+    throw ApiError.forbidden('You cannot approve a refund request you created');
+  }
   if (refund.status !== 'Pending Approval') {
     throw ApiError.conflict(`Cannot approve a refund in status "${refund.status}"`);
   }
@@ -106,6 +109,9 @@ export async function approveRefund(id: string, reviewer: { id: string; name: st
 export async function rejectRefund(id: string, reviewer: { id: string; name: string }, input: ReviewRefundInput) {
   const refund = await Refund.findById(id);
   if (!refund) throw ApiError.notFound('Refund request not found');
+  if (refund.requestedByUserId && String(refund.requestedByUserId) === String(reviewer.id)) {
+    throw ApiError.forbidden('You cannot reject a refund request you created');
+  }
   if (refund.status !== 'Pending Approval') {
     throw ApiError.conflict(`Cannot reject a refund in status "${refund.status}"`);
   }

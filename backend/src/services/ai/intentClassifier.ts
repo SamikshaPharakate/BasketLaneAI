@@ -26,7 +26,7 @@ const KEYWORDS: Record<IntentType, RegExp> = {
   GENERAL_QUERY: /./,
 };
 
-export async function aiRespond(conv: IConversation, message: string): Promise<AiReply> {
+export async function aiRespond(conv: IConversation, message: string, actorRole?: string): Promise<AiReply> {
   const intent = detectIntent(message);
   const confidence = computeConfidence(message, intent);
 
@@ -43,7 +43,7 @@ export async function aiRespond(conv: IConversation, message: string): Promise<A
 
   switch (intent) {
     case 'ORDER_TRACKING': {
-      const order = await findOrderFor(conv, message);
+      const order = await findOrderFor(conv, message, actorRole);
       if (!order) {
         return {
           content:
@@ -61,7 +61,7 @@ export async function aiRespond(conv: IConversation, message: string): Promise<A
       };
     }
     case 'REFUND_REQUEST': {
-      const order = await findOrderFor(conv, message);
+      const order = await findOrderFor(conv, message, actorRole);
       if (!order) {
         return {
           content: 'I can help with a refund request. Please provide your order number so I can check eligibility.',
@@ -79,7 +79,7 @@ export async function aiRespond(conv: IConversation, message: string): Promise<A
       };
     }
     case 'ORDER_CANCELLATION': {
-      const order = await findOrderFor(conv, message);
+      const order = await findOrderFor(conv, message, actorRole);
       if (!order) {
         return {
           content: 'To cancel an order I need the order number. Could you share it?',
@@ -161,14 +161,15 @@ function computeConfidence(message: string, intent: IntentType): number {
   return Math.min(0.99, Math.max(0.2, c));
 }
 
-async function findOrderFor(conv: IConversation, message: string) {
+async function findOrderFor(conv: IConversation, message: string, actorRole?: string) {
+  const emailFilter = actorRole === 'customer' ? { customerEmail: conv.customerEmail } : {};
   const orderNumberMatch = message.match(/ORD-\d+/i);
   if (orderNumberMatch) {
-    const order = await Order.findOne({ orderNumber: orderNumberMatch[0].toUpperCase() });
+    const order = await Order.findOne({ orderNumber: orderNumberMatch[0].toUpperCase(), ...emailFilter });
     if (order) return order;
   }
   if (conv.linkedOrderNumber) {
-    const order = await Order.findOne({ orderNumber: conv.linkedOrderNumber });
+    const order = await Order.findOne({ orderNumber: conv.linkedOrderNumber, ...emailFilter });
     if (order) return order;
   }
   const recent = await Order.findOne({ customerEmail: conv.customerEmail }).sort({ createdAt: -1 });

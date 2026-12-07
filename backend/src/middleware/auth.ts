@@ -49,7 +49,7 @@ export function authorize(...roles: UserRole[]): RequestHandler {
       return;
     }
     if (roles.length > 0 && !roles.includes(req.user.role)) {
-      // Record permission violations for security monitoring (fire-and-forget)
+      // Record permission violations for security monitoring & audit log (fire-and-forget)
       void import('../models/SecurityEvent.js').then(({ SecurityEvent }) =>
         SecurityEvent.create({
           type: 'Permission Violation',
@@ -59,6 +59,15 @@ export function authorize(...roles: UserRole[]): RequestHandler {
           promptSnippet: `Role ${req.user?.role} attempted ${req.method} ${req.originalUrl} requiring ${roles.join('/')}`,
           blockedAction: 'role_not_permitted',
           status: 'Blocked',
+        }),
+      );
+      void import('../services/audit.service.js').then(({ logAudit }) =>
+        logAudit({
+          actor: req.user,
+          action: 'rbac.denied',
+          entity: 'Route',
+          metadata: { method: req.method, path: req.originalUrl, requiredRoles: roles },
+          req,
         }),
       );
       next(ApiError.forbidden(`Requires one of roles: ${roles.join(', ')}`));

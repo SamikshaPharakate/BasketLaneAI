@@ -11,6 +11,7 @@ import settingsRoutes from './settings.routes.js';
 import userRoutes from './user.routes.js';
 import notificationRoutes from './notification.routes.js';
 import returnRoutes from './return.routes.js';
+import auditRoutes from './audit.routes.js';
 
 const router = Router();
 
@@ -26,5 +27,6 @@ router.use('/settings', settingsRoutes);
 router.use('/users', userRoutes);
 router.use('/notifications', notificationRoutes);
 router.use('/returns', returnRoutes);
+router.use('/audit-logs', auditRoutes);
 
 export default router;

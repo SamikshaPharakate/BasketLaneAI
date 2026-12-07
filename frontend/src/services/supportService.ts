@@ -51,7 +51,7 @@ export const authService = {
     await simulateLatency(null, 350);
     const matched = DEMO_USERS.find((u) => u.email.toLowerCase() === values.email.toLowerCase());
     const user: User = matched
-      ? { ...matched, role: values.role, lastActiveAt: new Date().toISOString() }
+      ? { ...matched, lastActiveAt: new Date().toISOString() }
       : {
           id: `usr-${Date.now()}`,
           name: values.email
@@ -104,7 +104,7 @@ export const authService = {
         name: values.name,
         email: values.email,
         password: values.password,
-        role: values.role === 'admin' ? 'agent' : values.role,
+        role: values.role,
         department: values.department,
       });
       return { user: toFrontendUser(data.data.user), token: data.data.token };

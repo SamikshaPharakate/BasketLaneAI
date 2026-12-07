@@ -54,9 +54,9 @@ export const Sidebar: React.FC<SidebarProps> = ({ mobileOpen, onClose }) => {
       label: 'Intelligence & Governance',
       items: [
         { to: '/knowledge-base', label: 'Knowledge Base', icon: BookOpen },
-        { to: '/analytics', label: 'AI Analytics', icon: BarChart3 },
-        ...(user?.role === 'admin' || !user
+        ...(user?.role === 'admin'
           ? [
+              { to: '/analytics', label: 'AI Analytics', icon: BarChart3 },
               { to: '/security', label: 'Security Monitor', icon: ShieldCheck, badge: blockedSecurity },
               { to: '/settings', label: 'Settings & Team', icon: Settings },
             ]

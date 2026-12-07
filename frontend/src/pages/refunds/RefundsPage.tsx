@@ -1,5 +1,5 @@
 import React, { useMemo, useState } from 'react';
-import { Check, CheckCircle2, Clock, RotateCcw, Search, ShieldCheck, X } from 'lucide-react';
+import { Check, CheckCircle2, Clock, Plus, RotateCcw, Search, ShieldCheck, X } from 'lucide-react';
 import { EmptyState } from '@/components/common/EmptyState';
 import { PageHeader } from '@/components/common/PageHeader';
 import { Pagination } from '@/components/common/Pagination';
@@ -15,13 +15,16 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@
 import { Tabs } from '@/components/ui/tabs';
 import { Textarea } from '@/components/ui/textarea';
 import { useAppStore } from '@/context/AppStoreContext';
+import { useAuth } from '@/context/AuthContext';
 import { formatCurrency, formatShortDate } from '@/lib/utils';
 import { RefundRequest } from '@/types';
 
 const PAGE_SIZE = 5;
 
 export const RefundsPage: React.FC = () => {
-  const { refunds, reviewRefund } = useAppStore();
+  const { user } = useAuth();
+  const isAdmin = user?.role === 'admin';
+  const { refunds, orders, reviewRefund, createRefundRequest } = useAppStore();
   const [tab, setTab] = useState<'pending' | 'history'>('pending');
   const [search, setSearch] = useState('');
   const [eligibilityFilter, setEligibilityFilter] = useState('ALL');
@@ -32,6 +35,11 @@ export const RefundsPage: React.FC = () => {
     decision: 'Approved' | 'Rejected';
   } | null>(null);
   const [reviewNote, setReviewNote] = useState('');
+
+  const [createOpen, setCreateOpen] = useState(false);
+  const [orderNumber, setOrderNumber] = useState('');
+  const [amount, setAmount] = useState('');
+  const [reason, setReason] = useState('');
 
   const pendingList = refunds.filter((r) => r.status === 'Pending Approval');
   const historyList = refunds.filter((r) => r.status !== 'Pending Approval');
@@ -61,11 +69,36 @@ export const RefundsPage: React.FC = () => {
     setReviewNote('');
   };
 
+  const handleCreateRefund = async (e: React.FormEvent) => {
+    e.preventDefault();
+    const targetOrder = orderNumber || orders[0]?.orderNumber || '';
+    const parsedAmount = Number(amount);
+    if (!targetOrder || !Number.isFinite(parsedAmount) || parsedAmount <= 0 || reason.trim().length < 3) return;
+    await createRefundRequest({ orderNumber: targetOrder, amount: parsedAmount, reason: reason.trim() });
+    setOrderNumber('');
+    setAmount('');
+    setReason('');
+    setCreateOpen(false);
+  };
+
   return (
     <div className="space-y-6">
       <PageHeader
         title="Refund Management"
-        description="Human-in-the-loop approval desk. AI checks policy eligibility, but never issues payouts autonomously."
+        description="Human-in-the-loop approval desk. Support agents create refund requests; only Administrators approve or reject payouts."
+        actions={
+          <Button
+            onClick={() => {
+              const first = orders[0];
+              setOrderNumber(first?.orderNumber || '');
+              setAmount(first ? String(first.totalAmount) : '');
+              setCreateOpen(true);
+            }}
+          >
+            <Plus className="h-4 w-4" />
+            Request Refund
+          </Button>
+        }
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -181,30 +214,34 @@ export const RefundsPage: React.FC = () => {
                   </TableCell>
                   <TableCell className="text-right">
                     {tab === 'pending' ? (
-                      <div className="inline-flex items-center gap-1.5">
-                        <Button
-                          size="sm"
-                          variant="success"
-                          onClick={() => {
-                            setReviewTarget({ refund: refItem, decision: 'Approved' });
-                            setReviewNote('');
-                          }}
-                        >
-                          <Check className="h-3.5 w-3.5" />
-                          Approve
-                        </Button>
-                        <Button
-                          size="sm"
-                          variant="destructive"
-                          onClick={() => {
-                            setReviewTarget({ refund: refItem, decision: 'Rejected' });
-                            setReviewNote('');
-                          }}
-                        >
-                          <X className="h-3.5 w-3.5" />
-                          Reject
-                        </Button>
-                      </div>
+                      isAdmin ? (
+                        <div className="inline-flex items-center gap-1.5">
+                          <Button
+                            size="sm"
+                            variant="success"
+                            onClick={() => {
+                              setReviewTarget({ refund: refItem, decision: 'Approved' });
+                              setReviewNote('');
+                            }}
+                          >
+                            <Check className="h-3.5 w-3.5" />
+                            Approve
+                          </Button>
+                          <Button
+                            size="sm"
+                            variant="destructive"
+                            onClick={() => {
+                              setReviewTarget({ refund: refItem, decision: 'Rejected' });
+                              setReviewNote('');
+                            }}
+                          >
+                            <X className="h-3.5 w-3.5" />
+                            Reject
+                          </Button>
+                        </div>
+                      ) : (
+                        <span className="text-xs font-medium text-muted-foreground">Pending Admin Approval</span>
+                      )
                     ) : (
                       <div className="text-right text-xs">
                         <p className="font-medium text-foreground">{refItem.reviewedBy || 'System'}</p>
@@ -269,6 +306,63 @@ export const RefundsPage: React.FC = () => {
             </div>
           </form>
         )}
+      </Dialog>
+
+      <Dialog
+        open={createOpen}
+        onClose={() => setCreateOpen(false)}
+        title="Create Refund Request"
+        description="Submitted requests enter Pending Approval for Administrator review."
+        maxWidthClass="max-w-md"
+      >
+        <form onSubmit={handleCreateRefund} className="space-y-4">
+          <div className="space-y-1.5">
+            <Label htmlFor="refOrder">Order</Label>
+            <Select
+              id="refOrder"
+              value={orderNumber}
+              onChange={(e) => {
+                setOrderNumber(e.target.value);
+                const ord = orders.find((o) => o.orderNumber === e.target.value);
+                if (ord) setAmount(String(ord.totalAmount));
+              }}
+            >
+              {orders.map((o) => (
+                <option key={o.id} value={o.orderNumber}>
+                  {o.orderNumber} — {o.customerName} ({formatCurrency(o.totalAmount)})
+                </option>
+              ))}
+            </Select>
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="refAmount">Refund Amount (USD)</Label>
+            <Input
+              id="refAmount"
+              type="number"
+              step="0.01"
+              min="0.01"
+              required
+              value={amount}
+              onChange={(e) => setAmount(e.target.value)}
+            />
+          </div>
+          <div className="space-y-1.5">
+            <Label htmlFor="refReason">Reason</Label>
+            <Textarea
+              id="refReason"
+              required
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Explain why the customer is requesting a refund..."
+            />
+          </div>
+          <div className="flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={() => setCreateOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit">Submit Request</Button>
+          </div>
+        </form>
       </Dialog>
     </div>
   );

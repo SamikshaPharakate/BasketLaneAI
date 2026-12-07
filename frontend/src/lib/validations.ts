@@ -13,7 +13,7 @@ export const registerSchema = z
     name: z.string().min(2, 'Full name must be at least 2 characters'),
     email: z.string().email('Enter a valid work email address'),
     department: z.string().min(2, 'Department is required'),
-    role: z.enum(['admin', 'agent']),
+    role: z.enum(['agent']),
     password: z
       .string()
       .min(8, 'Password must be at least 8 characters')

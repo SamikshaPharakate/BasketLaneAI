@@ -7,12 +7,12 @@ import { notifyUser } from '../services/notification.service.js';
 import { assertOwnership } from '../utils/ownership.js';
 
 export const list = asyncHandler(async (req: Request, res: Response) => {
-  const { items, total, page, limit } = await escService.listEscalations(req.query as never);
+  const { items, total, page, limit } = await escService.listEscalations(req.query as never, req.user);
   res.json(paginatedResponse(items, total, page, limit));
 });
 
 export const getById = asyncHandler(async (req: Request, res: Response) => {
-  const esc = await escService.getEscalation(req.params.id);
+  const esc = await escService.getEscalation(req.params.id, req.user);
   sendSuccess(res, esc);
 });
 
@@ -20,6 +20,7 @@ export const create = asyncHandler(async (req: Request, res: Response) => {
   // Customers may only escalate on their own behalf
   await assertOwnership(req.body.customerEmail, req, 'escalation');
   const esc = await escService.createEscalation(req.body);
+  void logAudit({ actor: req.user, action: 'escalation.create', entity: 'Escalation', entityId: esc._id?.toString(), metadata: { priority: esc.priority }, req });
   sendCreated(res, esc);
 });
 
