@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { useForm } from 'react-hook-form';
 import { zodResolver } from '@hookform/resolvers/zod';
 import { Bell, Bot, Building2, Plus, RotateCcw, Save, ShieldAlert, Trash2, Users } from 'lucide-react';
@@ -39,11 +39,16 @@ export const SettingsPage: React.FC = () => {
     handleSubmit,
     watch,
     setValue,
+    reset,
     formState: { errors },
   } = useForm<SettingsFormValues>({
     resolver: zodResolver(settingsSchema),
     defaultValues: settings,
   });
+
+  useEffect(() => {
+    reset(settings);
+  }, [settings, reset]);
 
   const memberForm = useForm<TeamMemberFormValues>({
     resolver: zodResolver(teamMemberSchema),

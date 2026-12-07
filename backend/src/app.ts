@@ -2,6 +2,7 @@ import express from 'express';
 import helmet from 'helmet';
 import cors from 'cors';
 import morgan from 'morgan';
+import mongoose from 'mongoose';
 import { env } from './config/env.js';
 import apiRouter from './routes/index.js';
 import { globalLimiter } from './middleware/rateLimiter.js';
@@ -42,6 +43,7 @@ export function createApp() {
     uptime: Math.round(process.uptime()),
     timestamp: new Date().toISOString(),
     environment: env.NODE_ENV,
+    database: mongoose.connection.readyState === 1 ? 'connected' : 'disconnected',
     docs: {
       health: '/api/health',
       auth: '/api/auth/login',

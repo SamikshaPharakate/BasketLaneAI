@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   AlertOctagon,
@@ -25,6 +25,7 @@ import { StatCard } from '@/components/common/StatCard';
 import { StatusBadge } from '@/components/common/StatusBadge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
+import { Select } from '@/components/ui/select';
 import { useAppStore } from '@/context/AppStoreContext';
 import { useAuth } from '@/context/AuthContext';
 import { AgentDashboard } from './AgentDashboard';
@@ -39,24 +40,94 @@ export const DashboardPage: React.FC = () => {
   return <AdminDashboard />;
 };
 
+function formatResponseDuration(seconds: number | null | undefined): string {
+  if (seconds === null || seconds === undefined || !Number.isFinite(seconds) || seconds < 0) {
+    return 'No data';
+  }
+  if (seconds < 60) {
+    return `${seconds.toFixed(1)}s`;
+  }
+  const mins = Math.floor(seconds / 60);
+  const rem = Math.round(seconds % 60);
+  return rem > 0 ? `${mins}m ${rem}s` : `${mins}m`;
+}
+
 const AdminDashboard: React.FC = () => {
   const navigate = useNavigate();
-  const { conversations, orders, refunds, escalations, analyticsOverview, conversationTrends } = useAppStore();
+  const {
+    conversations,
+    orders,
+    refunds,
+    escalations,
+    analyticsOverview,
+    conversationTrends,
+    loadOverview,
+    loadTrends,
+  } = useAppStore();
+  const [dateRange, setDateRange] = useState<'all' | '30' | '7'>('all');
+
+  useEffect(() => {
+    const daysParam = dateRange === 'all' ? undefined : Number(dateRange);
+    void loadOverview(daysParam);
+    void loadTrends(daysParam ?? 30);
+  }, [dateRange, loadOverview, loadTrends]);
 
   const live = analyticsOverview != null;
   const totalConversations = live
-    ? analyticsOverview.totalConversations ?? conversations.length
-    : conversations.length + 1338; // baseline + live (mock mode)
-  const resolutionRate = live
-    ? Math.round(analyticsOverview.aiResolutionRate ?? 0)
-    : Math.round(((1116 + conversations.filter((c) => c.status === 'AI Resolved').length) / totalConversations) * 100);
-  const pendingRefundCount = refunds.filter((r) => r.status === 'Pending Approval').length;
+    ? analyticsOverview.totalConversations
+    : conversations.length;
+
+  const localAiResolved = conversations.filter((c) => c.status === 'AI Resolved').length;
+  const localResolvedTotal = conversations.filter((c) => c.status === 'AI Resolved' || c.status === 'Closed').length;
+  const resolutionRateValue = live
+    ? analyticsOverview.aiResolutionRate
+    : localResolvedTotal > 0
+      ? Math.round((localAiResolved / localResolvedTotal) * 1000) / 10
+      : null;
+  const resolutionRate = resolutionRateValue !== null ? `${resolutionRateValue}%` : 'N/A';
+  const resolutionSubtitle = live
+    ? analyticsOverview.totalResolvedConversations > 0
+      ? `${analyticsOverview.aiResolvedConversations}/${analyticsOverview.totalResolvedConversations} resolved`
+      : 'No resolved threads'
+    : localResolvedTotal > 0
+      ? `${localAiResolved}/${localResolvedTotal} resolved`
+      : 'No resolved threads';
+
+  const pendingRefundCount = live
+    ? analyticsOverview.pendingRefunds
+    : refunds.filter((r) => r.status === 'Pending Approval').length;
   const openEscalationCount = live
-    ? analyticsOverview.openEscalations ?? escalations.filter((e) => e.status === 'Open' || e.status === 'In Progress' || e.status === 'Reopened').length
+    ? analyticsOverview.openEscalations
     : escalations.filter((e) => e.status === 'Open' || e.status === 'In Progress' || e.status === 'Reopened').length;
-  const chartData = live && conversationTrends.length > 0 ? conversationTrends : ANALYTICS_TRENDS;
-  const avgResponse = live ? `${((analyticsOverview.avgResponseTimeSeconds ?? 0) as number).toFixed(1)}s` : '1.4s';
-  const csat = live ? `${((analyticsOverview.customerSatisfaction ?? 0) as number).toFixed(1)} / 5` : '4.8 / 5';
+
+  const chartData = live ? conversationTrends : ANALYTICS_TRENDS;
+  const avgResponseSeconds = live ? analyticsOverview.avgResponseTimeSeconds : null;
+  const avgResponse = live ? formatResponseDuration(avgResponseSeconds) : '1.4s';
+
+  const csatValue = live ? analyticsOverview.customerSatisfaction : null;
+  const csatCount = live ? analyticsOverview.satisfactionCount : 0;
+  const csat = live
+    ? csatValue !== null
+      ? `${csatValue.toFixed(1)} / 5`
+      : 'No ratings'
+    : '4.8 / 5';
+
+  const convTrend =
+    live && analyticsOverview.conversationsDeltaPct !== null
+      ? `${analyticsOverview.conversationsDeltaPct >= 0 ? '+' : ''}${analyticsOverview.conversationsDeltaPct}%`
+      : undefined;
+  const resTrend =
+    live && analyticsOverview.aiResolutionDeltaPct !== null
+      ? `${analyticsOverview.aiResolutionDeltaPct >= 0 ? '+' : ''}${analyticsOverview.aiResolutionDeltaPct}%`
+      : undefined;
+  const respTrend =
+    live && analyticsOverview.avgResponseDeltaSeconds !== null
+      ? `${analyticsOverview.avgResponseDeltaSeconds >= 0 ? '+' : ''}${analyticsOverview.avgResponseDeltaSeconds}s`
+      : undefined;
+  const csatTrend =
+    live && analyticsOverview.csatDelta !== null
+      ? `${analyticsOverview.csatDelta >= 0 ? '+' : ''}${analyticsOverview.csatDelta}`
+      : undefined;
 
   return (
     <div className="space-y-6">
@@ -65,6 +136,16 @@ const AdminDashboard: React.FC = () => {
         description="Real-time overview of Basket Lane AI customer support, order fulfillment, and human approvals."
         actions={
           <>
+            <Select
+              value={dateRange}
+              onChange={(e) => setDateRange(e.target.value as 'all' | '30' | '7')}
+              className="w-36"
+              aria-label="Dashboard date range"
+            >
+              <option value="all">All Time</option>
+              <option value="30">Last 30 Days</option>
+              <option value="7">Last 7 Days</option>
+            </Select>
             <Button variant="outline" onClick={() => navigate('/analytics')}>
               View Full Analytics
             </Button>
@@ -81,17 +162,17 @@ const AdminDashboard: React.FC = () => {
         <StatCard
           title="Total Conversations"
           value={totalConversations.toLocaleString()}
-          trend="+14.2%"
-          subtitle="vs last 7d"
+          trend={convTrend}
+          subtitle={dateRange === 'all' ? 'all time' : `last ${dateRange}d`}
           icon={MessageSquare}
           tone="indigo"
           onClick={() => navigate('/conversations')}
         />
         <StatCard
           title="AI Resolution Rate"
-          value={`${resolutionRate}%`}
-          trend="+3.1%"
-          subtitle="autonomous"
+          value={resolutionRate}
+          trend={resTrend}
+          subtitle={resolutionSubtitle}
           icon={Bot}
           tone="violet"
           onClick={() => navigate('/analytics')}
@@ -99,16 +180,16 @@ const AdminDashboard: React.FC = () => {
         <StatCard
           title="Avg Response Time"
           value={avgResponse}
-          trend="-0.3s"
-          subtitle="AI first reply"
+          trend={respTrend}
+          subtitle={avgResponse === 'No data' ? 'no replies yet' : 'first human/AI reply'}
           icon={Clock}
           tone="success"
         />
         <StatCard
           title="Customer Satisfaction"
           value={csat}
-          trend="+0.2"
-          subtitle="CSAT score"
+          trend={csatTrend}
+          subtitle={live ? `${csatCount} verified ratings` : 'CSAT score'}
           icon={Star}
           tone="success"
         />

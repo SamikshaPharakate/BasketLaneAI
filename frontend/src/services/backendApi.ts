@@ -469,13 +469,68 @@ export const backendApi = {
 
   // Analytics
   analytics: {
-    overview: async () => (await apiClient.get<{ data: Record<string, number> }>('/analytics/overview')).data.data,
+    overview: async (days?: number) =>
+      (
+        await apiClient.get<{
+          data: {
+            days: number | null;
+            totalConversations: number;
+            aiResolvedConversations: number;
+            totalResolvedConversations: number;
+            aiResolutionRate: number | null;
+            avgResponseTimeSeconds: number | null;
+            customerSatisfaction: number | null;
+            satisfactionCount: number;
+            pendingRefunds: number;
+            openEscalations: number;
+            conversationsDeltaPct: number | null;
+            aiResolutionDeltaPct: number | null;
+            avgResponseDeltaSeconds: number | null;
+            csatDelta: number | null;
+          };
+        }>('/analytics/overview', { params: days ? { days } : undefined })
+      ).data.data,
     trends: async (days = 30) =>
       (await apiClient.get<{ data: { date: string; conversations: number; aiResolved: number; escalated: number; csat: number }[] }>('/analytics/conversations', { params: { days } })).data.data,
-    aiPerformance: async () => (await apiClient.get<{ data: Record<string, unknown> }>('/analytics/ai-performance')).data.data,
+    aiPerformance: async (days?: number) =>
+      (
+        await apiClient.get<{
+          data: {
+            totalConversations: number;
+            aiResolvedConversations: number;
+            resolvedConversations: number;
+            resolutionRate: number | null;
+            escalationRate: number | null;
+            meanConfidence: number | null;
+            blockedSecurityActions: number;
+            byIntent: { _id: string; count: number; avgConfidence: number }[];
+            confidenceDistribution: { _id: string | number; count: number }[];
+          };
+        }>('/analytics/ai-performance', { params: days ? { days } : undefined })
+      ).data.data,
     refunds: async () => (await apiClient.get<{ data: Record<string, unknown> }>('/analytics/refunds')).data.data,
-    escalations: async () => (await apiClient.get<{ data: Record<string, unknown> }>('/analytics/escalations')).data.data,
+    escalations: async (days?: number) =>
+      (
+        await apiClient.get<{
+          data: {
+            byPriority: { _id: string; count: number }[];
+            byStatus: { _id: string; count: number }[];
+            byAssignee: { _id: string; count: number }[];
+            avgResolutionHours: number;
+          };
+        }>('/analytics/escalations', { params: days ? { days } : undefined })
+      ).data.data,
   },
+
+  health: async () =>
+    (
+      await apiClient.get<{
+        status: string;
+        uptime: number;
+        database?: string;
+        environment?: string;
+      }>('/health')
+    ).data,
 
   // Notifications
   notifications: {

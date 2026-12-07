@@ -30,6 +30,30 @@ import {
 } from '@/types';
 import { useAuth } from './AuthContext';
 
+export interface AnalyticsOverviewData {
+  days: number | null;
+  totalConversations: number;
+  aiResolvedConversations: number;
+  totalResolvedConversations: number;
+  aiResolutionRate: number | null;
+  avgResponseTimeSeconds: number | null;
+  customerSatisfaction: number | null;
+  satisfactionCount: number;
+  pendingRefunds: number;
+  openEscalations: number;
+  conversationsDeltaPct: number | null;
+  aiResolutionDeltaPct: number | null;
+  avgResponseDeltaSeconds: number | null;
+  csatDelta: number | null;
+}
+
+export interface SystemHealthData {
+  status: string;
+  uptime: number;
+  database?: string;
+  environment?: string;
+}
+
 interface AppStoreValue {
   orders: Order[];
   refunds: RefundRequest[];
@@ -43,9 +67,11 @@ interface AppStoreValue {
   toasts: ToastItem[];
   isLoadingData: boolean;
   simulatedError: string | null;
-  analyticsOverview: Record<string, number> | null;
+  analyticsOverview: AnalyticsOverviewData | null;
+  systemHealth: SystemHealthData | null;
   conversationTrends: { date: string; conversations: number; aiResolved: number; escalated: number; csat: number }[];
   trendDays: number;
+  loadOverview: (days?: number) => Promise<void>;
   loadTrends: (days: number) => Promise<void>;
   notifications: { _id: string; type: string; title: string; message: string; link?: string; read: boolean; createdAt: string }[];
   dismissToast: (id: string) => void;
@@ -55,6 +81,7 @@ interface AppStoreValue {
   markAllNotificationsRead: () => Promise<void>;
 
   reviewRefund: (refundId: string, decision: 'Approved' | 'Rejected', note: string) => Promise<void>;
+  processRefund: (refundId: string) => Promise<void>;
   createRefundRequest: (input: { orderNumber: string; amount: number; reason: string }) => Promise<void>;
   reviewReturn: (returnId: string, decision: 'Approved' | 'Rejected' | 'Completed') => Promise<void>;
   createReturnRequest: (input: { orderNumber: string; type: 'Return' | 'Cancellation'; reason: string; itemCondition: string }) => Promise<void>;
@@ -103,7 +130,8 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
   const [toasts, setToasts] = useState<ToastItem[]>([]);
   const [isLoadingData, setIsLoadingData] = useState(false);
   const [simulatedError, setSimulatedError] = useState<string | null>(null);
-  const [analyticsOverview, setAnalyticsOverview] = useState<Record<string, number> | null>(null);
+  const [analyticsOverview, setAnalyticsOverview] = useState<AnalyticsOverviewData | null>(null);
+  const [systemHealth, setSystemHealth] = useState<SystemHealthData | null>(null);
   const [conversationTrends, setConversationTrends] = useState<AppStoreValue['conversationTrends']>([]);
   const [trendDays, setTrendDays] = useState(30);
   const [notifications, setNotifications] = useState<AppStoreValue['notifications']>([]);
@@ -128,7 +156,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     setSimulatedError(null);
     const isAdmin = user?.role === 'admin';
     try {
-      const [o, r, ret, c, e, a, s, u, set_, an, tr, noti] = await Promise.all([
+      const [o, r, ret, c, e, a, s, u, set_, an, tr, noti, hlth] = await Promise.all([
         backendApi.orders.list(),
         backendApi.refunds.list(),
         backendApi.returns.list(),
@@ -141,6 +169,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
         isAdmin ? backendApi.analytics.overview().catch(() => null) : Promise.resolve(null),
         isAdmin ? backendApi.analytics.trends(trendDays).catch(() => []) : Promise.resolve([]),
         backendApi.notifications.list().catch(() => []),
+        isAdmin ? backendApi.health().catch(() => null) : Promise.resolve(null),
       ]);
       setOrders(o);
       setRefunds(r);
@@ -154,6 +183,7 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       setAnalyticsOverview(an);
       setConversationTrends(tr);
       setNotifications(noti);
+      setSystemHealth(hlth);
     } catch (err) {
       setSimulatedError(err instanceof Error ? err.message : 'Failed to load workspace data');
       pushToast({ title: 'Sync failed', description: 'Could not reach the API server.', variant: 'error' });
@@ -167,6 +197,15 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     void loadAll();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isAuthenticated, live]);
+
+  const loadOverview = useCallback(async (days?: number) => {
+    if (!live || user?.role !== 'admin') return;
+    try {
+      setAnalyticsOverview(await backendApi.analytics.overview(days));
+    } catch {
+      /* keep existing overview */
+    }
+  }, [live, user?.role]);
 
   const loadTrends = useCallback(async (days: number) => {
     if (!live || user?.role !== 'admin') {
@@ -234,6 +273,27 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
       pushToast({ title: `Refund ${decision.toLowerCase()}`, variant: decision === 'Approved' ? 'success' : 'warning' });
     } catch (err) {
       pushToast({ title: 'Refund review failed', description: err instanceof Error ? err.message : undefined, variant: 'error' });
+    }
+  };
+
+  const processRefund = async (refundId: string) => {
+    if (user?.role !== 'admin') {
+      pushToast({ title: 'Admin approval required', description: 'Only administrators can process refunds.', variant: 'error' });
+      return;
+    }
+    if (!live) {
+      const now = new Date().toISOString();
+      setRefunds((prev) => prev.map((r) => (r.id === refundId ? { ...r, status: 'Processed' as const, updatedAt: now } : r)));
+      pushToast({ title: `Refund ${refundId} processed`, variant: 'success' });
+      return;
+    }
+    try {
+      await backendApi.refunds.process(refundId);
+      setRefunds(await backendApi.refunds.list());
+      setOrders(await backendApi.orders.list());
+      pushToast({ title: 'Refund processed', description: 'Simulated payout recorded in audit trail.', variant: 'success' });
+    } catch (err) {
+      pushToast({ title: 'Process refund failed', description: err instanceof Error ? err.message : undefined, variant: 'error' });
     }
   };
 
@@ -683,9 +743,9 @@ export const AppStoreProvider: React.FC<{ children: React.ReactNode }> = ({ chil
     <AppStoreContext.Provider
       value={{
         orders, refunds, returns, conversations, escalations, articles, securityEvents, teamMembers, settings, toasts,
-        isLoadingData, simulatedError, analyticsOverview, conversationTrends, trendDays, loadTrends, notifications,
+        isLoadingData, simulatedError, analyticsOverview, systemHealth, conversationTrends, trendDays, loadOverview, loadTrends, notifications,
         dismissToast, pushToast, refreshData, clearSimulatedError, markAllNotificationsRead,
-        reviewRefund, createRefundRequest, reviewReturn, createReturnRequest,
+        reviewRefund, processRefund, createRefundRequest, reviewReturn, createReturnRequest,
         assignEscalation, updateEscalationStatus, addEscalationNote,
         sendChatMessage, hydrateConversation, createNewConversation, clearConversationMessages, escalateConversation, closeConversation, updateOrderStatus,
         createArticle, updateArticle, deleteArticle, toggleArticleStatus,

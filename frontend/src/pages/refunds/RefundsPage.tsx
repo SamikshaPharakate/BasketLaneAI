@@ -24,7 +24,7 @@ const PAGE_SIZE = 5;
 export const RefundsPage: React.FC = () => {
   const { user } = useAuth();
   const isAdmin = user?.role === 'admin';
-  const { refunds, orders, reviewRefund, createRefundRequest } = useAppStore();
+  const { refunds, orders, reviewRefund, processRefund, createRefundRequest } = useAppStore();
   const [tab, setTab] = useState<'pending' | 'history'>('pending');
   const [search, setSearch] = useState('');
   const [eligibilityFilter, setEligibilityFilter] = useState('ALL');
@@ -243,10 +243,19 @@ export const RefundsPage: React.FC = () => {
                         <span className="text-xs font-medium text-muted-foreground">Pending Admin Approval</span>
                       )
                     ) : (
-                      <div className="text-right text-xs">
+                      <div className="flex flex-col items-end gap-1 text-right text-xs">
                         <p className="font-medium text-foreground">{refItem.reviewedBy || 'System'}</p>
                         {refItem.reviewNote && (
                           <p className="max-w-[180px] truncate text-muted-foreground">{refItem.reviewNote}</p>
+                        )}
+                        {isAdmin && refItem.status === 'Approved' && (
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => void processRefund(refItem.id)}
+                          >
+                            Process Payout
+                          </Button>
                         )}
                       </div>
                     )}

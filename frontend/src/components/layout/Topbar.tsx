@@ -15,7 +15,7 @@ interface TopbarProps {
 export const Topbar: React.FC<TopbarProps> = ({ onOpenSidebar }) => {
   const { user, logout } = useAuth();
   const { theme, toggleTheme } = useTheme();
-  const { refreshData, isLoadingData } = useAppStore();
+  const { refreshData, isLoadingData, systemHealth } = useAppStore();
   const navigate = useNavigate();
 
   const handleLogout = () => {
@@ -38,6 +38,11 @@ export const Topbar: React.FC<TopbarProps> = ({ onOpenSidebar }) => {
         <div className="hidden sm:flex items-center gap-2 text-xs text-muted-foreground">
           <Badge variant="violet">Modular AI v2</Badge>
           <span>Human-in-the-loop refunds & prompt guard enabled</span>
+          {user?.role === 'admin' && systemHealth && (
+            <Badge variant={systemHealth.database === 'connected' ? 'success' : 'warning'}>
+              API {systemHealth.status} · DB {systemHealth.database ?? 'ok'}
+            </Badge>
+          )}
         </div>
       </div>
 

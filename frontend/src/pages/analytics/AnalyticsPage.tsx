@@ -20,6 +20,8 @@ import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card';
 import { Select } from '@/components/ui/select';
 import { useAppStore } from '@/context/AppStoreContext';
+import { USE_MOCK_API } from '@/services/api';
+import { backendApi } from '@/services/backendApi';
 import { ANALYTICS_TRENDS } from '@/lib/mockData';
 import { downloadCsv } from '@/lib/utils';
 
@@ -41,20 +43,58 @@ const MOCK_30D_TRENDS = [
 export const AnalyticsPage: React.FC = () => {
   const { conversations, escalations, pushToast, conversationTrends, loadTrends } = useAppStore();
   const [range, setRange] = useState<'7d' | '30d'>('7d');
+  const live = !USE_MOCK_API;
   const daysCount = range === '7d' ? 7 : 30;
+  const [liveOverview, setLiveOverview] = useState<Awaited<ReturnType<typeof backendApi.analytics.overview>> | null>(null);
+  const [liveAiPerf, setLiveAiPerf] = useState<Awaited<ReturnType<typeof backendApi.analytics.aiPerformance>> | null>(null);
+  const [liveEscStats, setLiveEscStats] = useState<Awaited<ReturnType<typeof backendApi.analytics.escalations>> | null>(null);
+
   const chartData = useMemo(() => {
-    if (conversationTrends.length > 0) {
-      return conversationTrends.slice(-daysCount);
+    if (live) {
+      return conversationTrends;
     }
     return range === '7d' ? ANALYTICS_TRENDS : MOCK_30D_TRENDS;
-  }, [conversationTrends, daysCount, range]);
+  }, [live, conversationTrends, range]);
 
-  // Refetch trend data whenever the range changes so charts/CSV reflect the selection
+  // Refetch trend + breakdown metrics whenever the range changes
   useEffect(() => {
     void loadTrends(daysCount);
-  }, [daysCount, loadTrends]);
+    if (!live) return;
+    void Promise.all([
+      backendApi.analytics.overview(daysCount).then(setLiveOverview).catch(() => null),
+      backendApi.analytics.aiPerformance(daysCount).then(setLiveAiPerf).catch(() => null),
+      backendApi.analytics.escalations(daysCount).then(setLiveEscStats).catch(() => null),
+    ]);
+  }, [daysCount, loadTrends, live]);
 
   const kpis = useMemo(() => {
+    if (live) {
+      const resolution =
+        liveOverview?.aiResolutionRate !== null && liveOverview?.aiResolutionRate !== undefined
+          ? `${liveOverview.aiResolutionRate}%`
+          : liveAiPerf?.resolutionRate !== null && liveAiPerf?.resolutionRate !== undefined
+            ? `${liveAiPerf.resolutionRate}%`
+            : 'N/A';
+      const confidence =
+        liveAiPerf?.meanConfidence !== null && liveAiPerf?.meanConfidence !== undefined
+          ? `${liveAiPerf.meanConfidence}%`
+          : 'N/A';
+      const csat =
+        liveOverview?.customerSatisfaction !== null && liveOverview?.customerSatisfaction !== undefined
+          ? `${liveOverview.customerSatisfaction.toFixed(2)} / 5`
+          : 'No ratings';
+      const escalation =
+        liveAiPerf?.escalationRate !== null && liveAiPerf?.escalationRate !== undefined
+          ? `${liveAiPerf.escalationRate}%`
+          : '0.0%';
+      return {
+        resolutionRate: resolution,
+        meanConfidence: confidence,
+        csatScore: csat,
+        escalationRate: escalation,
+      };
+    }
+
     const totalConv = chartData.reduce((s, d) => s + d.conversations, 0);
     const totalAi = chartData.reduce((s, d) => s + d.aiResolved, 0);
     const totalEsc = chartData.reduce((s, d) => s + d.escalated, 0);
@@ -68,9 +108,26 @@ export const AnalyticsPage: React.FC = () => {
       csatScore: `${avgCsat.toFixed(2)} / 5`,
       escalationRate: `${escalationPct}%`,
     };
-  }, [chartData, range]);
+  }, [live, liveOverview, liveAiPerf, chartData, range]);
 
   const intentData = useMemo(() => {
+    if (live) {
+      if (liveAiPerf?.byIntent?.length) {
+        return liveAiPerf.byIntent.map((item) => ({
+          intent: (item._id || 'GENERAL_QUERY').replace(/_/g, ' '),
+          count: item.count,
+        }));
+      }
+      const counts: Record<string, number> = {};
+      conversations.forEach((c) => {
+        counts[c.intent] = (counts[c.intent] || 0) + 1;
+      });
+      return Object.entries(counts).map(([intent, count]) => ({
+        intent: intent.replace(/_/g, ' '),
+        count,
+      }));
+    }
+
     const scale = range === '7d' ? 1 : 4;
     const counts: Record<string, number> = {
       ORDER_TRACKING: 412 * scale,
@@ -87,9 +144,23 @@ export const AnalyticsPage: React.FC = () => {
       intent: intent.replace('_', ' '),
       count,
     }));
-  }, [conversations, range]);
+  }, [live, liveAiPerf, conversations, range]);
 
   const escalationBreakdown = useMemo(() => {
+    if (live) {
+      if (liveEscStats?.byStatus?.length) {
+        return liveEscStats.byStatus.map((s) => ({ name: s._id || 'Unknown', value: s.count }));
+      }
+      const resolved = escalations.filter((e) => e.status === 'Resolved').length;
+      const open = escalations.filter((e) => e.status === 'Open' || e.status === 'Reopened').length;
+      const inProgress = escalations.filter((e) => e.status === 'In Progress').length;
+      return [
+        { name: 'Resolved', value: resolved },
+        { name: 'In Progress', value: inProgress },
+        { name: 'Open', value: open },
+      ];
+    }
+
     const base = range === '7d' ? { resolved: 84, open: 12, inProgress: 18 } : { resolved: 342, open: 38, inProgress: 64 };
     const resolved = escalations.filter((e) => e.status === 'Resolved').length + base.resolved;
     const open = escalations.filter((e) => e.status === 'Open' || e.status === 'Reopened').length + base.open;
@@ -99,7 +170,7 @@ export const AnalyticsPage: React.FC = () => {
       { name: 'In Progress', value: inProgress },
       { name: 'Open', value: open },
     ];
-  }, [escalations, range]);
+  }, [live, liveEscStats, escalations, range]);
 
   const handleExportCsv = () => {
     const headers = ['Date', 'Total Conversations', 'AI Resolved', 'Escalated', 'Resolution Rate (%)', 'CSAT'];
@@ -108,7 +179,7 @@ export const AnalyticsPage: React.FC = () => {
       row.conversations,
       row.aiResolved,
       row.escalated,
-      Math.round((row.aiResolved / row.conversations) * 100),
+      Math.round((row.aiResolved / (row.conversations || 1)) * 100),
       row.csat,
     ]);
     downloadCsv(`basket-lane-ai-analytics-${range}.csv`, headers, rows);
@@ -144,10 +215,10 @@ export const AnalyticsPage: React.FC = () => {
       />
 
       <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <StatCard title="Autonomous Resolution" value={kpis.resolutionRate} trend={range === '7d' ? '+4.2%' : '+2.9%'} subtitle={`last ${daysCount} days`} icon={Bot} tone="indigo" />
-        <StatCard title="Mean AI Confidence" value={kpis.meanConfidence} trend={range === '7d' ? '+1.8%' : '+1.1%'} subtitle="across 8 intents" icon={Sparkles} tone="violet" />
-        <StatCard title="CSAT Score" value={kpis.csatScore} trend={range === '7d' ? '+0.15' : '+0.11'} subtitle="verified surveys" icon={Star} tone="success" />
-        <StatCard title="Escalation Rate" value={kpis.escalationRate} trend={range === '7d' ? '-2.1%' : '-1.4%'} subtitle="lower is better" icon={TrendingUp} tone="warning" />
+        <StatCard title="Autonomous Resolution" value={kpis.resolutionRate} trend={live ? undefined : (range === '7d' ? '+4.2%' : '+2.9%')} subtitle={`last ${daysCount} days`} icon={Bot} tone="indigo" />
+        <StatCard title="Mean AI Confidence" value={kpis.meanConfidence} trend={live ? undefined : (range === '7d' ? '+1.8%' : '+1.1%')} subtitle={live ? `${liveAiPerf?.totalConversations ?? 0} conversations` : 'across 8 intents'} icon={Sparkles} tone="violet" />
+        <StatCard title="CSAT Score" value={kpis.csatScore} trend={live ? undefined : (range === '7d' ? '+0.15' : '+0.11')} subtitle={live ? `${liveOverview?.satisfactionCount ?? 0} verified ratings` : 'verified surveys'} icon={Star} tone="success" />
+        <StatCard title="Escalation Rate" value={kpis.escalationRate} trend={live ? undefined : (range === '7d' ? '-2.1%' : '-1.4%')} subtitle="lower is better" icon={TrendingUp} tone="warning" />
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">

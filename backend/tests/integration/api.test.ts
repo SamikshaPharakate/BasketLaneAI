@@ -306,6 +306,46 @@ describe('analytics & security & settings', () => {
     }
   });
 
+  it('analytics overview computes non-negative response time, exact resolution rate, and real CSAT', async () => {
+    const now = Date.now();
+    await Conversation.create([
+      {
+        customerName: 'A',
+        customerEmail: 'a@test.dev',
+        status: 'AI Resolved',
+        satisfactionScore: 5,
+        messages: [
+          // Initial AI greeting BEFORE customer message must not create negative response time
+          { sender: 'ai', content: 'Welcome!', createdAt: new Date(now - 500_000) },
+          { sender: 'customer', content: 'Help', createdAt: new Date(now - 10_000) },
+          { sender: 'ai', content: 'Sure!', createdAt: new Date(now - 4_000) },
+        ],
+      },
+      {
+        customerName: 'B',
+        customerEmail: 'b@test.dev',
+        status: 'Closed',
+        satisfactionScore: 4,
+        messages: [
+          { sender: 'customer', content: 'Question', createdAt: new Date(now - 20_000) },
+          { sender: 'agent', content: 'Answer', createdAt: new Date(now - 10_000) },
+        ],
+      },
+    ]);
+
+    const res = await request(app).get('/api/analytics/overview?days=7').set(auth(adminToken));
+    expect(res.status).toBe(200);
+    expect(res.body.data.totalConversations).toBe(2);
+    expect(res.body.data.aiResolutionRate).toBe(50);
+    expect(res.body.data.avgResponseTimeSeconds).toBe(8);
+    expect(res.body.data.avgResponseTimeSeconds).toBeGreaterThanOrEqual(0);
+    expect(res.body.data.customerSatisfaction).toBe(4.5);
+
+    const trends = await request(app).get('/api/analytics/conversations?days=7').set(auth(adminToken));
+    expect(trends.status).toBe(200);
+    expect(trends.body.data).toHaveLength(7);
+  });
+
   it('security endpoints are admin-only', async () => {
     const denied = await request(app).get('/api/security').set(auth(agentToken));
     expect(denied.status).toBe(403);
