@@ -9,6 +9,7 @@ import analyticsRoutes from './analytics.routes.js';
 import securityRoutes from './security.routes.js';
 import settingsRoutes from './settings.routes.js';
 import userRoutes from './user.routes.js';
+import notificationRoutes from './notification.routes.js';
 
 const router = Router();
 
@@ -22,5 +23,6 @@ router.use('/analytics', analyticsRoutes);
 router.use('/security', securityRoutes);
 router.use('/settings', settingsRoutes);
 router.use('/users', userRoutes);
+router.use('/notifications', notificationRoutes);
 
 export default router;

@@ -23,6 +23,7 @@ export interface IEscalation extends Document {
   assignedAgentName?: string;
   status: EscalationStatus;
   notes: IInternalNote[];
+  internalNotes: IInternalNote[];
   resolvedAt?: Date;
   reopenedAt?: Date;
 }
@@ -52,6 +53,7 @@ const escalationSchema = new Schema<IEscalation>(
     assignedAgentName: { type: String },
     status: { type: String, enum: ESCALATION_STATUSES, default: 'Open' },
     notes: { type: [noteSchema], default: [] },
+    internalNotes: { type: [noteSchema], default: [] },
     resolvedAt: { type: Date },
     reopenedAt: { type: Date },
   },
@@ -59,5 +61,10 @@ const escalationSchema = new Schema<IEscalation>(
 );
 
 escalationSchema.index({ status: 1, priority: 1, createdAt: -1 });
+escalationSchema.index({ assignedAgentId: 1, status: 1 });
+
+escalationSchema.pre('save', function () {
+  this.internalNotes = this.notes;
+});
 
 export const Escalation = mongoose.model<IEscalation>('Escalation', escalationSchema);

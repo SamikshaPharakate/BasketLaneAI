@@ -10,6 +10,10 @@ import { Escalation } from '../src/models/Escalation.js';
 import { KnowledgeArticle } from '../src/models/KnowledgeArticle.js';
 import { SecurityEvent } from '../src/models/SecurityEvent.js';
 import { AppSettings } from '../src/models/AppSettings.js';
+import { Customer } from '../src/models/Customer.js';
+import { Product } from '../src/models/Product.js';
+import { AuditLog } from '../src/models/AuditLog.js';
+import { Notification } from '../src/models/Notification.js';
 
 export let adminToken = '';
 export let agentToken = '';
@@ -30,6 +34,10 @@ export async function cleanDb() {
     KnowledgeArticle.deleteMany({}),
     SecurityEvent.deleteMany({}),
     AppSettings.deleteMany({}),
+    Customer.deleteMany({}),
+    Product.deleteMany({}),
+    AuditLog.deleteMany({}),
+    Notification.deleteMany({}),
   ]);
 }
 

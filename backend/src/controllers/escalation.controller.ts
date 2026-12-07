@@ -2,6 +2,8 @@ import type { Request, Response } from 'express';
 import * as escService from '../services/escalation.service.js';
 import { sendCreated, sendSuccess, paginatedResponse } from '../utils/helpers.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { logAudit } from '../services/audit.service.js';
+import { notifyUser } from '../services/notification.service.js';
 
 export const list = asyncHandler(async (req: Request, res: Response) => {
   const { items, total, page, limit } = await escService.listEscalations(req.query as never);
@@ -20,16 +22,21 @@ export const create = asyncHandler(async (req: Request, res: Response) => {
 
 export const assign = asyncHandler(async (req: Request, res: Response) => {
   const esc = await escService.assignEscalation(req.params.id, req.body.agentId, req.user!);
+  void logAudit({ actor: req.user, action: 'escalation.assign', entity: 'Escalation', entityId: esc._id?.toString(), metadata: { agentId: req.body.agentId }, req });
   sendSuccess(res, esc);
 });
 
 export const resolve = asyncHandler(async (req: Request, res: Response) => {
   const esc = await escService.resolveEscalation(req.params.id, req.user!, req.body?.note);
+  void logAudit({ actor: req.user, action: 'escalation.resolve', entity: 'Escalation', entityId: esc._id?.toString(), req });
+  void notifyUser(undefined, 'escalation', 'Escalation resolved', `Escalation for ${esc.customerName} resolved by ${req.user!.name}`, '/escalations');
   sendSuccess(res, esc);
 });
 
 export const reopen = asyncHandler(async (req: Request, res: Response) => {
   const esc = await escService.reopenEscalation(req.params.id, req.user!, req.body?.note);
+  void logAudit({ actor: req.user, action: 'escalation.reopen', entity: 'Escalation', entityId: esc._id?.toString(), req });
+  void notifyUser(undefined, 'escalation', 'Escalation reopened', `Escalation for ${esc.customerName} was reopened`, '/escalations');
   sendSuccess(res, esc);
 });
 

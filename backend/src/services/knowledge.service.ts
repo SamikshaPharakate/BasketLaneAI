@@ -39,6 +39,7 @@ export async function createArticle(input: CreateArticleInput, author: { name: s
     ...input,
     author: author.name,
     authorId: author.id,
+    createdBy: author.id,
   });
   return article.toObject();
 }

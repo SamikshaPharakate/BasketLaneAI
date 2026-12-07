@@ -1,12 +1,14 @@
 import { describe, it, expect } from 'vitest';
 import request from 'supertest';
 import { createApp } from '../../src/app.js';
-import { registerHooks, adminToken, agentToken } from '../helpers.js';
+import { registerHooks, adminToken, agentToken, agentUserId } from '../helpers.js';
 import { Order } from '../../src/models/Order.js';
 import { Conversation } from '../../src/models/Conversation.js';
 import { Refund } from '../../src/models/Refund.js';
 import { Escalation } from '../../src/models/Escalation.js';
 import { KnowledgeArticle } from '../../src/models/KnowledgeArticle.js';
+import { Notification } from '../../src/models/Notification.js';
+import { AuditLog } from '../../src/models/AuditLog.js';
 
 registerHooks();
 
@@ -313,5 +315,71 @@ describe('analytics & security & settings', () => {
     const res = await request(app).get('/api/nonexistent');
     expect(res.status).toBe(404);
     expect(res.body.success).toBe(false);
+  });
+});
+
+describe('notifications & audit', () => {
+  it('lists and marks notifications read', async () => {
+    await Notification.create({
+      userId: agentUserId,
+      type: 'system',
+      title: 'Test notice',
+      message: 'hello',
+    });
+    const list = await request(app).get('/api/notifications').set(auth(agentToken));
+    expect(list.status).toBe(200);
+    expect(list.body.data.length).toBeGreaterThan(0);
+
+    const id = list.body.data[0]._id;
+    const mark = await request(app).patch(`/api/notifications/${id}/read`).set(auth(agentToken));
+    expect(mark.status).toBe(200);
+    expect(mark.body.data.read).toBe(true);
+
+    const all = await request(app).patch('/api/notifications/read-all').set(auth(agentToken));
+    expect(all.status).toBe(200);
+  });
+
+  it('writes audit log on refund approval', async () => {
+    const order = await Order.create({
+      orderNumber: 'ORD-AUDIT',
+      customerName: 'A',
+      customerEmail: 'a@a.dev',
+      customerPhone: '1',
+      shippingAddress: 'x',
+      items: [{ sku: 'S', name: 'I', quantity: 1, unitPrice: 1, category: 'C' }],
+      totalAmount: 1,
+    });
+    const refund = await Refund.create({
+      orderId: order._id, orderNumber: order.orderNumber, customerName: 'A', customerEmail: 'a@a.dev',
+      amount: 1, reason: 'r', eligibility: 'Eligible', eligibilityNote: '', status: 'Pending Approval',
+      requestedBy: 'Customer', history: [],
+    });
+    await request(app).patch(`/api/refunds/${refund._id}/approve`).set(auth(adminToken)).send({});
+    // audit write is fire-and-forget; allow a tick
+    await new Promise((r) => setTimeout(r, 300));
+    const logs = await AuditLog.find({ entity: 'Refund', entityId: String(refund._id) });
+    expect(logs.some((l) => l.action === 'refund.approve')).toBe(true);
+  });
+
+  it('spec mirror fields stay in sync (eligibilityStatus/approvalStatus/auditHistory)', async () => {
+    const order = await Order.create({
+      orderNumber: 'ORD-MIRROR',
+      customerName: 'M',
+      customerEmail: 'm@m.dev',
+      customerPhone: '1',
+      shippingAddress: 'x',
+      items: [{ sku: 'S', name: 'I', quantity: 1, unitPrice: 1, category: 'C' }],
+      totalAmount: 1,
+    });
+    const refund = await Refund.create({
+      orderId: order._id, orderNumber: order.orderNumber, customerName: 'M', customerEmail: 'm@m.dev',
+      amount: 1, reason: 'r', eligibility: 'Needs Review', eligibilityNote: '', status: 'Pending Approval',
+      requestedBy: 'Customer',
+      history: [{ action: 'requested', actor: 'Customer', at: new Date() }],
+    });
+    const doc = await Refund.findById(refund._id).lean();
+    expect(doc!.eligibilityStatus).toBe('Needs Review');
+    expect(doc!.approvalStatus).toBe('Pending Approval');
+    expect(doc!.auditHistory.length).toBe(1);
   });
 });

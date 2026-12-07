@@ -9,6 +9,10 @@ import { Escalation } from '../models/Escalation.js';
 import { KnowledgeArticle } from '../models/KnowledgeArticle.js';
 import { SecurityEvent } from '../models/SecurityEvent.js';
 import { AppSettings } from '../models/AppSettings.js';
+import { Customer } from '../models/Customer.js';
+import { Product } from '../models/Product.js';
+import { AuditLog } from '../models/AuditLog.js';
+import { Notification } from '../models/Notification.js';
 import type { DeliveryStatus, IntentType } from '../types/index.js';
 
 const daysAgo = (d: number, h = 0) => new Date(Date.now() - d * 86400000 - h * 3600000);
@@ -62,6 +66,10 @@ async function seed() {
     KnowledgeArticle.deleteMany({}),
     SecurityEvent.deleteMany({}),
     AppSettings.deleteMany({}),
+    Customer.deleteMany({}),
+    Product.deleteMany({}),
+    AuditLog.deleteMany({}),
+    Notification.deleteMany({}),
   ]);
 
   const hash = await bcrypt.hash('Admin@123', 12);
@@ -89,11 +97,55 @@ async function seed() {
     department: 'Customer Support',
   });
 
+  // Customers
+  const customers = await Promise.all(
+    CUSTOMERS.map((c, i) =>
+      Customer.create({
+        name: c.name,
+        email: c.email,
+        phone: c.phone,
+        addresses: [
+          {
+            label: 'Home',
+            line1: `${100 + i} Market Street`,
+            city: 'San Francisco',
+            state: 'CA',
+            postalCode: `9410${i}`,
+            country: 'US',
+          },
+        ],
+        tags: i % 2 === 0 ? ['vip', 'returning'] : ['standard'],
+        totalOrders: 0,
+        totalSpent: 0,
+      }),
+    ),
+  );
+  const customerByEmail = new Map(customers.map((c) => [c.email, c]));
+
+  // Products
+  await Promise.all(
+    PRODUCTS.map((p, i) =>
+      Product.create({
+        sku: p.sku,
+        name: p.name,
+        description: `${p.name} — premium ${p.category.toLowerCase()} product.`,
+        category: p.category,
+        price: p.price,
+        currency: 'USD',
+        stock: 20 + i * 7,
+        tags: [p.category.toLowerCase(), 'bestseller'],
+        isActive: true,
+      }),
+    ),
+  );
+
   // Orders
   const statuses: DeliveryStatus[] = ['Delivered', 'In Transit', 'Out for Delivery', 'Processing', 'Delivered', 'Packed', 'Delivered', 'Returned', 'Cancelled', 'Delivered'];
   const orders = [];
+  const spentByCustomer = new Map<string, { count: number; spent: number }>();
   for (let i = 0; i < 10; i++) {
     const c = CUSTOMERS[i % CUSTOMERS.length];
+    const cust = customerByEmail.get(c.email);
     const itemCount = 1 + (i % 3);
     const items = Array.from({ length: itemCount }, (_, j) => {
       const p = PRODUCTS[(i + j) % PRODUCTS.length];
@@ -107,6 +159,7 @@ async function seed() {
         orderNumber: `ORD-${1042 + i}`,
         customerName: c.name,
         customerEmail: c.email,
+        customerId: cust?._id,
         customerPhone: c.phone,
         shippingAddress: `${100 + i} Market Street, San Francisco, CA 94105`,
         items,
@@ -115,6 +168,17 @@ async function seed() {
         paymentMethod: i % 4 === 0 ? 'PayPal' : 'Card',
         paymentStatus: status === 'Cancelled' ? 'Refunded' : i === 8 ? 'Pending' : 'Paid',
         deliveryStatus: status,
+        orderStatus: (
+          {
+            Processing: 'processing',
+            Packed: 'processing',
+            'In Transit': 'shipped',
+            'Out for Delivery': 'out_for_delivery',
+            Delivered: 'delivered',
+            Cancelled: 'cancelled',
+            Returned: 'returned',
+          } as Record<string, string>
+        )[status] ?? 'pending',
         carrier: 'FastFreight',
         trackingNumber: status === 'Processing' ? '' : `FF${100000 + i * 137}`,
         estimatedDelivery: new Date(created.getTime() + 5 * 86400000),
@@ -123,6 +187,20 @@ async function seed() {
         createdAt: created,
       }),
     );
+    const agg = spentByCustomer.get(c.email) ?? { count: 0, spent: 0 };
+    agg.count += 1;
+    agg.spent += Math.round(total * 100) / 100;
+    spentByCustomer.set(c.email, agg);
+  }
+
+  // Roll up customer order stats
+  for (const cust of customers) {
+    const agg = spentByCustomer.get(cust.email);
+    if (agg) {
+      cust.totalOrders = agg.count;
+      cust.totalSpent = Math.round(agg.spent * 100) / 100;
+      await cust.save();
+    }
   }
 
   // Conversations
@@ -247,6 +325,21 @@ async function seed() {
   ]);
 
   await AppSettings.create({ key: 'app' });
+
+  // Audit log entries
+  await AuditLog.create([
+    { actorId: admin._id, actorEmail: admin.email, actorRole: 'admin', action: 'auth.login', entity: 'User', entityId: String(admin._id), ip: '127.0.0.1', createdAt: daysAgo(0, 2) },
+    { actorId: agent1._id, actorEmail: agent1.email, actorRole: 'agent', action: 'refund.approve', entity: 'Refund', metadata: { orderNumber: 'ORD-1044' }, createdAt: daysAgo(1) },
+    { actorId: agent2._id, actorEmail: agent2.email, actorRole: 'agent', action: 'escalation.assign', entity: 'Escalation', createdAt: daysAgo(1, 3) },
+  ]);
+
+  // Notifications for the seeded users
+  await Notification.create([
+    { userId: agent1._id, type: 'escalation', title: 'New escalation assigned', message: 'A high-priority escalation was assigned to you.', link: '/escalations', createdAt: daysAgo(0, 4) },
+    { userId: agent1._id, type: 'refund', title: 'Refund approved', message: 'Refund for ORD-1044 was approved.', link: '/refunds', read: true, createdAt: daysAgo(1) },
+    { userId: agent2._id, type: 'security', title: 'Security alert', message: 'Prompt injection attempt blocked.', link: '/security', createdAt: daysAgo(0, 6) },
+    { userId: admin._id, type: 'system', title: 'Weekly digest', message: 'Your support digest is ready.', link: '/analytics', read: true, createdAt: daysAgo(2) },
+  ]);
 
   console.log('Seed complete.');
   console.log('Login: admin@basketlane.ai / Admin@123 (admin)');

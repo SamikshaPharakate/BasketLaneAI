@@ -14,6 +14,7 @@ export interface IKnowledgeArticle extends Document {
   notHelpfulCount: number;
   author: string;
   authorId?: mongoose.Types.ObjectId;
+  createdBy?: mongoose.Types.ObjectId;
 }
 
 const articleSchema = new Schema<IKnowledgeArticle>(
@@ -29,6 +30,7 @@ const articleSchema = new Schema<IKnowledgeArticle>(
     notHelpfulCount: { type: Number, default: 0 },
     author: { type: String, default: 'Support Team' },
     authorId: { type: Schema.Types.ObjectId, ref: 'User' },
+    createdBy: { type: Schema.Types.ObjectId, ref: 'User' },
   },
   { timestamps: true },
 );

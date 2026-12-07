@@ -26,6 +26,10 @@ const userSchema = new Schema<IUser>(
   { timestamps: true },
 );
 
+userSchema.virtual('isActive').get(function () {
+  return this.status === 'active';
+});
+
 userSchema.methods.comparePassword = function (candidate: string): Promise<boolean> {
   return bcrypt.compare(candidate, this.passwordHash);
 };

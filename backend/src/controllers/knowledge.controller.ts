@@ -2,6 +2,7 @@ import type { Request, Response } from 'express';
 import * as kbService from '../services/knowledge.service.js';
 import { sendCreated, sendSuccess, sendNoContent, paginatedResponse } from '../utils/helpers.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
+import { logAudit } from '../services/audit.service.js';
 
 export const list = asyncHandler(async (req: Request, res: Response) => {
   const { items, total, page, limit } = await kbService.listArticles(req.query as never);
@@ -25,5 +26,6 @@ export const update = asyncHandler(async (req: Request, res: Response) => {
 
 export const remove = asyncHandler(async (req: Request, res: Response) => {
   await kbService.deleteArticle(req.params.id);
+  void logAudit({ actor: req.user, action: 'knowledge.delete', entity: 'KnowledgeArticle', entityId: req.params.id, req });
   sendNoContent(res);
 });

@@ -17,12 +17,15 @@ export interface IOrderTimelineEvent {
 }
 
 export interface IOrder extends Document {
+  orderId: string;
   orderNumber: string;
+  orderStatus: string;
   customerName: string;
   customerEmail: string;
   customerPhone: string;
   customerId?: Types.ObjectId;
   shippingAddress: string;
+  deliveryAddress: string;
   items: IOrderItem[];
   totalAmount: number;
   currency: string;
@@ -34,6 +37,7 @@ export interface IOrder extends Document {
   estimatedDelivery: Date;
   deliveredAt?: Date;
   timeline: IOrderTimelineEvent[];
+  syncOrderStatus(deliveryStatus: string, paymentStatus?: string): void;
 }
 
 const orderItemSchema = new Schema<IOrderItem>(
@@ -59,12 +63,20 @@ const timelineSchema = new Schema<IOrderTimelineEvent>(
 
 const orderSchema = new Schema<IOrder>(
   {
+    orderId: { type: String, required: true, unique: true, index: true },
     orderNumber: { type: String, required: true, unique: true, index: true },
+    orderStatus: {
+      type: String,
+      enum: ['pending', 'confirmed', 'processing', 'shipped', 'out_for_delivery', 'delivered', 'cancelled', 'returned', 'refunded'],
+      default: 'pending',
+      index: true,
+    },
     customerName: { type: String, required: true },
     customerEmail: { type: String, required: true, lowercase: true },
     customerPhone: { type: String, required: true },
-    customerId: { type: Schema.Types.ObjectId, ref: 'User' },
+    customerId: { type: Schema.Types.ObjectId, ref: 'Customer' },
     shippingAddress: { type: String, required: true },
+    deliveryAddress: { type: String, default: '' },
     items: { type: [orderItemSchema], required: true, validate: (v: IOrderItem[]) => v.length > 0 },
     totalAmount: { type: Number, required: true, min: 0 },
     currency: { type: String, default: 'USD' },
@@ -82,5 +94,28 @@ const orderSchema = new Schema<IOrder>(
 
 orderSchema.index({ createdAt: -1 });
 orderSchema.index({ customerEmail: 1 });
+orderSchema.index({ deliveryStatus: 1 });
+
+// Keep spec-named fields in sync before save
+orderSchema.pre('validate', function () {
+  if (!this.orderId && this.orderNumber) this.orderId = this.orderNumber;
+  if (this.orderId && !this.orderNumber) this.orderNumber = this.orderId;
+  if (!this.deliveryAddress && this.shippingAddress) this.deliveryAddress = this.shippingAddress;
+});
+
+const STATUS_TO_ORDER_STATUS: Record<string, string> = {
+  Processing: 'processing',
+  Packed: 'processing',
+  'In Transit': 'shipped',
+  'Out for Delivery': 'out_for_delivery',
+  Delivered: 'delivered',
+  Cancelled: 'cancelled',
+  Returned: 'returned',
+};
+
+orderSchema.methods.syncOrderStatus = function (deliveryStatus: string, paymentStatus?: string) {
+  this.orderStatus = STATUS_TO_ORDER_STATUS[deliveryStatus] ?? this.orderStatus;
+  if (paymentStatus === 'Refunded') this.orderStatus = 'refunded';
+};
 
 export const Order = mongoose.model<IOrder>('Order', orderSchema);

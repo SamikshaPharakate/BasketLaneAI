@@ -83,6 +83,7 @@ export async function approveRefund(id: string, reviewer: { id: string; name: st
   refund.status = 'Approved';
   refund.reviewedBy = reviewer.id as never;
   refund.reviewedByName = reviewer.name;
+  refund.approvedBy = reviewer.id as never;
   refund.reviewNote = input.note;
   refund.history.push({ action: 'approved', actor: reviewer.name, note: input.note, at: new Date() });
   await refund.save();
@@ -98,6 +99,7 @@ export async function rejectRefund(id: string, reviewer: { id: string; name: str
   refund.status = 'Rejected';
   refund.reviewedBy = reviewer.id as never;
   refund.reviewedByName = reviewer.name;
+  refund.rejectedBy = reviewer.id as never;
   refund.reviewNote = input.note;
   refund.history.push({ action: 'rejected', actor: reviewer.name, note: input.note ?? 'No reason provided', at: new Date() });
   await refund.save();

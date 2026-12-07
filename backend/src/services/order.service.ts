@@ -94,6 +94,7 @@ export async function updateOrderStatus(id: string, input: UpdateOrderStatusInpu
   }
   order.timeline = timeline;
   if (status === 'Delivered') order.deliveredAt = now;
+  order.syncOrderStatus(status, order.paymentStatus);
   await order.save();
   return order.toObject();
 }
