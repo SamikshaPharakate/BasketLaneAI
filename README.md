@@ -167,6 +167,31 @@ Base path: `/api` — all routes require `Authorization: Bearer <JWT>` except au
 
 Standard response envelope: `{ "success": true, "data": ... }` with `pagination` on list endpoints; errors return `{ "success": false, "message": "..." }` with proper HTTP status codes.
 
+## Python Assignment Agent (AZ4C Level 5)
+
+The repository also contains a standalone Python implementation of the AZ4C Level 5 "AI Support Agent with Safe Actions" assignment, kept in the starter's exact layout at the repo root:
+
+```text
+support/agent.py      # handle(conversation, tools, approve) -> {"reply": str}
+support/tools.py      # provided store tools (unchanged, per assignment rules)
+llm.py                # optional OpenAI-compatible client (not required)
+data/generate.py      # generates your personal orders.json + policy.json
+tests/                # official sample tests + 30 custom conversations + extra tests
+RESEARCH.md           # required research write-up
+```
+
+**Design:** a deterministic rules agent — no LLM in the loop. Intent detection (English + Hinglish), order-id resolution across multi-turn history, code-level refund policy checks (ownership, delivered status, refund window, amount bounds vs `amount_paid`/`manager_limit`), mandatory `approve()` → `request_refund()` sequencing, and human handoff for angry/abusive/suspicious/out-of-policy requests. Order notes and messages are treated strictly as data.
+
+**Integration boundary:** the production Node.js backend (`backend/`) runs its own intent-classifier + tool-permission pipeline for the live dashboard. The Python agent is the evaluator-facing implementation of the same contract; both enforce "no refund without human approval" independently. The Python agent is invoked per-message by `handle()`; in a real deployment it could sit behind a small FastAPI/Express bridge calling the same policy checks — the business rules are identical either way.
+
+### Run the Python agent
+
+```bash
+python data/generate.py --me <your-invitation-email>   # creates data/orders.json + policy.json (gitignored)
+pip install -r requirements.txt                        # pytest only
+python -m pytest                                       # 42 tests
+```
+
 ## Database Setup
 
 Mongoose models with validated schemas, indexes, unique constraints, and ObjectId references: `User`, `Customer`, `Product`, `Order`, `Conversation` (embedded `Message`s), `Refund`, `ReturnRequest`, `Escalation`, `KnowledgeArticle`, `SecurityEvent`, `AuditLog`, `Notification`, `AppSettings`.
@@ -181,12 +206,17 @@ Data persists across restarts (verified by an automated disconnect/reconnect tes
 ## Testing
 
 ```bash
+# Python assignment agent (repo root)
+python -m pytest            # 42 tests: 5 official sample + 30 custom conversations + 7 extra
+
+# Backend API
 cd backend
-npm test         # 79 tests: unit (promptGuard, toolPermissions, refundEligibility)
+npm test         # 81 tests: unit (promptGuard, toolPermissions, refundEligibility)
                  # + integration (api, security, persistence, notifications)
 npm run typecheck
 npm run build
 
+# Frontend
 cd frontend
 npm run build    # tsc -b && vite build
 ```
