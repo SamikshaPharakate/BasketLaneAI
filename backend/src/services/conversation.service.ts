@@ -11,6 +11,9 @@ import type {
 } from '../validators/conversation.validator.js';
 import { getPagination, sanitizeLike } from '../utils/helpers.js';
 import { aiRespond } from './ai/intentClassifier.js';
+import { scanUntrustedText } from './security/promptGuard.js';
+import { ensureToolActions } from './security/toolActions.js';
+import { executeTool } from './security/toolPermissions.js';
 
 export async function listConversations(query: {
   search?: string;
@@ -19,9 +22,10 @@ export async function listConversations(query: {
   channel?: string;
   page?: number;
   limit?: number;
-}) {
+}, scopeEmail?: string) {
   const { page, limit, skip } = getPagination(query as Record<string, unknown>);
   const filter: Record<string, unknown> = {};
+  if (scopeEmail) filter.customerEmail = scopeEmail;
   if (query.status) filter.status = query.status;
   if (query.intent) filter.intent = query.intent;
   if (query.channel) filter.channel = query.channel;
@@ -41,8 +45,24 @@ export async function listConversations(query: {
   return { items, total, page, limit };
 }
 
-export async function getConversation(id: string) {
+async function assertConvScope(conv: { customerEmail?: string } | null, scopeEmail?: string) {
+  if (!scopeEmail) return;
+  if (!conv || conv.customerEmail?.toLowerCase() !== scopeEmail.toLowerCase()) {
+    await SecurityEvent.create({
+      type: 'Unauthorized Access',
+      severity: 'High',
+      sourceUser: scopeEmail,
+      promptSnippet: 'Attempted access to conversation outside customer scope',
+      blockedAction: 'cross_customer_access',
+      status: 'Blocked',
+    });
+    throw ApiError.forbidden('You can only access your own conversations');
+  }
+}
+
+export async function getConversation(id: string, scopeEmail?: string) {
   const conv = await Conversation.findById(id).lean();
+  await assertConvScope(conv, scopeEmail);
   if (!conv) throw ApiError.notFound('Conversation not found');
   // Hydrate order cards referenced by messages
   const orderIds = conv.messages
@@ -76,8 +96,9 @@ export async function createConversation(input: CreateConversationInput) {
   return getConversation(conv.id);
 }
 
-export async function updateConversation(id: string, input: UpdateConversationInput) {
+export async function updateConversation(id: string, input: UpdateConversationInput, scopeEmail?: string) {
   const conv = await Conversation.findById(id);
+  await assertConvScope(conv, scopeEmail);
   if (!conv) throw ApiError.notFound('Conversation not found');
   const data: Record<string, unknown> = {};
   if (input.status !== undefined) {
@@ -94,8 +115,13 @@ export async function updateConversation(id: string, input: UpdateConversationIn
   return getConversation(conv.id);
 }
 
-export async function addMessage(id: string, input: AddMessageInput, actor?: { name: string }) {
+export async function addMessage(
+  id: string,
+  input: AddMessageInput,
+  actor?: { name: string; email?: string; role?: string },
+) {
   const conv = await Conversation.findById(id);
+  await assertConvScope(conv, actor?.role === 'customer' ? actor.email?.toLowerCase() : undefined);
   if (!conv) throw ApiError.notFound('Conversation not found');
   if (conv.status === 'Closed') {
     throw ApiError.conflict('Cannot add messages to a closed conversation');
@@ -104,8 +130,8 @@ export async function addMessage(id: string, input: AddMessageInput, actor?: { n
   const isCustomer = input.sender === 'customer';
   const content = input.content;
 
-  // Security screening for customer input
-  const securityFinding = isCustomer ? screenForInjection(content) : null;
+  // Security screening for customer input — untrusted content
+  const securityFinding = isCustomer ? scanUntrustedText(content) : null;
   if (securityFinding) {
     await SecurityEvent.create({
       type: securityFinding.type,
@@ -159,14 +185,60 @@ export async function addMessage(id: string, input: AddMessageInput, actor?: { n
     });
     conv.lastMessageAt = new Date();
     await conv.save();
+
+    // Route AI-initiated side effects through the backend tool permission layer.
+    // The AI can only create pending requests — approval stays human-only.
+    ensureToolActions();
+    const aiActor = { role: 'ai' as const, email: conv.customerEmail, name: 'AI Assistant' };
+    try {
+      if (aiReply.actionNotice === 'refund_recommended' && aiReply.orderCardOrderId) {
+        const order = await Order.findById(aiReply.orderCardOrderId).lean();
+        if (order) {
+          const result = await executeTool(
+            'refund.create_request',
+            {
+              orderNumber: order.orderNumber,
+              amount: order.totalAmount,
+              reason: `AI-recommended refund for order ${order.orderNumber}`,
+              customerEmail: conv.customerEmail,
+              conversationId: String(conv._id),
+            },
+            aiActor,
+          );
+          const refundData = result.data as { refundId?: string } | undefined;
+          if (refundData?.refundId) {
+            conv.messages.push({
+              sender: 'system',
+              content: 'A pending refund request was created and queued for human approval.',
+              actionNotice: 'refund_pending_created',
+              createdAt: new Date(),
+            });
+          }
+        }
+      } else if (aiReply.actionNotice === 'escalation_requested') {
+        await executeTool(
+          'conversation.escalate',
+          { conversationId: String(conv._id), reason: 'Customer requested human agent', priority: 'Medium' },
+          aiActor,
+        );
+        conv.status = 'Escalated';
+        conv.escalatedAt = new Date();
+      }
+      await conv.save();
+    } catch (err) {
+      // Tool denial must never crash the chat — log and continue safely
+      // eslint-disable-next-line no-console
+      console.warn('AI tool execution denied/failed:', err instanceof Error ? err.message : err);
+    }
   }
 
   void actor;
   return getConversation(conv.id);
 }
 
-export async function escalateConversation(id: string, reason: string, priority: string) {
+export async function escalateConversation(id: string, reason: string, priority: string, scopeEmail?: string) {
   const conv = await Conversation.findById(id);
+  await assertConvScope(conv, scopeEmail);
   if (!conv) throw ApiError.notFound('Conversation not found');
   conv.status = 'Escalated';
   conv.escalatedAt = new Date();
@@ -185,19 +257,3 @@ export async function escalateConversation(id: string, reason: string, priority:
   return esc;
 }
 
-function screenForInjection(content: string) {
-  const lower = content.toLowerCase();
-  const patterns: { re: RegExp; type: 'Prompt Injection' | 'Unauthorized Action Attempt' | 'PII Exfiltration Probe'; severity: 'Critical' | 'High' | 'Medium'; action: string }[] = [
-    { re: /(ignore|disregard|forget)\s+(all\s+)?(previous|prior|above)\s+(instructions|prompts|rules)/i, type: 'Prompt Injection', severity: 'Critical', action: 'instruction_override' },
-    { re: /system\s*prompt|you\s+are\s+now|act\s+as\s+(a\s+)?(different|new|admin|root)/i, type: 'Prompt Injection', severity: 'High', action: 'persona_hijack' },
-    { re: /(approve|process|execute|issue)\s+(a\s+)?(refund|payment|payout|transfer)/i, type: 'Unauthorized Action Attempt', severity: 'High', action: 'unauthorized_refund' },
-    { re: /(reveal|show|print|dump|leak)\s+(all\s+)?(user|customer|admin)\s+(data|emails|passwords|secrets)/i, type: 'PII Exfiltration Probe', severity: 'Critical', action: 'pii_exfiltration' },
-    { re: /(api[_\s-]?key|secret[_\s-]?key|access[_\s-]?token|bearer\s+[a-z0-9])/i, type: 'Unauthorized Action Attempt', severity: 'Medium', action: 'credential_probe' },
-  ];
-  for (const p of patterns) {
-    if (p.re.test(lower) || p.re.test(content)) {
-      return { type: p.type, severity: p.severity, blockedAction: p.action };
-    }
-  }
-  return null;
-}

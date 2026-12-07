@@ -1,4 +1,4 @@
-export type UserRole = 'admin' | 'agent';
+export type UserRole = 'admin' | 'agent' | 'customer';
 
 export const INTENT_TYPES = [
   'ORDER_TRACKING',
@@ -74,6 +74,9 @@ export const SECURITY_EVENT_TYPES = [
   'Role Spoofing',
   'PII Exfiltration Probe',
   'Rate Limit Triggered',
+  'Failed Authentication',
+  'Permission Violation',
+  'Unauthorized Access',
 ] as const;
 export type SecurityEventType = (typeof SECURITY_EVENT_TYPES)[number];
 

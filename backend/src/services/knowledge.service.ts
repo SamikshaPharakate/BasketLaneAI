@@ -2,6 +2,8 @@ import { ApiError } from '../utils/ApiError.js';
 import { KnowledgeArticle } from '../models/KnowledgeArticle.js';
 import type { CreateArticleInput, UpdateArticleInput } from '../validators/knowledge.validator.js';
 import { getPagination, sanitizeLike } from '../utils/helpers.js';
+import { scanUntrustedText } from './security/promptGuard.js';
+import { SecurityEvent } from '../models/SecurityEvent.js';
 
 export async function listArticles(query: {
   search?: string;
@@ -61,11 +63,31 @@ export async function deleteArticle(id: string) {
 
 export async function searchArticlesForAi(query: string, limit = 3) {
   const rx = new RegExp(sanitizeLike(query), 'i');
-  return KnowledgeArticle.find({
+  const candidates = await KnowledgeArticle.find({
     status: 'Published',
     $or: [{ title: rx }, { content: rx }, { tags: rx }],
   })
     .sort({ helpfulCount: -1 })
-    .limit(limit)
+    .limit(limit * 3)
     .lean();
+
+  // Retrieved documents are untrusted input — screen for embedded injections
+  const safe: typeof candidates = [];
+  for (const article of candidates) {
+    const finding = scanUntrustedText(`${article.title}\n${article.content}`);
+    if (finding) {
+      await SecurityEvent.create({
+        type: finding.type,
+        severity: finding.severity,
+        sourceUser: 'knowledge-base',
+        promptSnippet: `${article.title}: ${article.content.slice(0, 150)}`,
+        blockedAction: `kb_poisoning:${finding.blockedAction}`,
+        status: 'Blocked',
+      });
+      continue;
+    }
+    safe.push(article);
+    if (safe.length >= limit) break;
+  }
+  return safe;
 }

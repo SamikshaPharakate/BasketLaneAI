@@ -118,4 +118,4 @@ orderSchema.methods.syncOrderStatus = function (deliveryStatus: string, paymentS
   if (paymentStatus === 'Refunded') this.orderStatus = 'refunded';
 };
 
-export const Order = mongoose.model<IOrder>('Order', orderSchema);
+export const Order = (mongoose.models.Order as unknown as mongoose.Model<IOrder>) ?? mongoose.model<IOrder>('Order', orderSchema);

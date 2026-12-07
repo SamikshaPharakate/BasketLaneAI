@@ -94,4 +94,4 @@ refundSchema.pre('save', function () {
   this.auditHistory = this.history;
 });
 
-export const Refund = mongoose.model<IRefund>('Refund', refundSchema);
+export const Refund = (mongoose.models.Refund as unknown as mongoose.Model<IRefund>) ?? mongoose.model<IRefund>('Refund', refundSchema);

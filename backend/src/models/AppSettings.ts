@@ -73,4 +73,4 @@ const settingsSchema = new Schema<IAppSettings>(
   { timestamps: true },
 );
 
-export const AppSettings = mongoose.model<IAppSettings>('AppSettings', settingsSchema);
+export const AppSettings = (mongoose.models.AppSettings as unknown as mongoose.Model<IAppSettings>) ?? mongoose.model<IAppSettings>('AppSettings', settingsSchema);

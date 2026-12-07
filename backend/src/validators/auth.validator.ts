@@ -9,7 +9,7 @@ export const registerSchema = z.object({
     .max(128)
     .regex(/[A-Za-z]/, 'Password must contain a letter')
     .regex(/[0-9]/, 'Password must contain a number'),
-  role: z.enum(['admin', 'agent']).default('agent'),
+  role: z.enum(['admin', 'agent', 'customer']).default('agent'),
   department: z.string().trim().max(100).optional(),
 });
 

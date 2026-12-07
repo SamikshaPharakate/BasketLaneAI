@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import * as escController from '../controllers/escalation.controller.js';
-import { authenticate } from '../middleware/auth.js';
+import { authenticate, authorize } from '../middleware/auth.js';
 import { validate } from '../middleware/validate.js';
 import {
   addNoteSchema,
@@ -18,9 +18,9 @@ const noteBody = z.object({ note: z.string().trim().max(1000).optional() });
 router.get('/', validate(escalationQuerySchema, 'query'), escController.list);
 router.post('/', validate(createEscalationSchema), escController.create);
 router.get('/:id', escController.getById);
-router.patch('/:id/assign', validate(assignEscalationSchema), escController.assign);
-router.patch('/:id/resolve', validate(noteBody), escController.resolve);
-router.patch('/:id/reopen', validate(noteBody), escController.reopen);
-router.post('/:id/notes', validate(addNoteSchema), escController.addNote);
+router.patch('/:id/assign', authorize('admin', 'agent'), validate(assignEscalationSchema), escController.assign);
+router.patch('/:id/resolve', authorize('admin', 'agent'), validate(noteBody), escController.resolve);
+router.patch('/:id/reopen', authorize('admin', 'agent'), validate(noteBody), escController.reopen);
+router.post('/:id/notes', authorize('admin', 'agent'), validate(addNoteSchema), escController.addNote);
 
 export default router;

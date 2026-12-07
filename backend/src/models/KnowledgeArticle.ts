@@ -38,4 +38,4 @@ const articleSchema = new Schema<IKnowledgeArticle>(
 articleSchema.index({ title: 'text', content: 'text', tags: 'text' });
 articleSchema.index({ category: 1, status: 1 });
 
-export const KnowledgeArticle = mongoose.model<IKnowledgeArticle>('KnowledgeArticle', articleSchema);
+export const KnowledgeArticle = (mongoose.models.KnowledgeArticle as unknown as mongoose.Model<IKnowledgeArticle>) ?? mongoose.model<IKnowledgeArticle>('KnowledgeArticle', articleSchema);

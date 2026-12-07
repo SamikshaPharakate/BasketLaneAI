@@ -50,4 +50,4 @@ const customerSchema = new Schema<ICustomer>(
 
 customerSchema.index({ name: 1 });
 
-export const Customer = mongoose.model<ICustomer>('Customer', customerSchema);
+export const Customer = (mongoose.models.Customer as unknown as mongoose.Model<ICustomer>) ?? mongoose.model<ICustomer>('Customer', customerSchema);

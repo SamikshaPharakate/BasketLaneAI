@@ -3,19 +3,20 @@ import * as orderService from '../services/order.service.js';
 import { sendCreated, sendSuccess, paginatedResponse } from '../utils/helpers.js';
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { logAudit } from '../services/audit.service.js';
+import { scopeEmailFor } from '../utils/ownership.js';
 
 export const list = asyncHandler(async (req: Request, res: Response) => {
-  const { items, total, page, limit } = await orderService.listOrders(req.query as never);
+  const { items, total, page, limit } = await orderService.listOrders(req.query as never, scopeEmailFor(req.user));
   res.json(paginatedResponse(items, total, page, limit));
 });
 
 export const getById = asyncHandler(async (req: Request, res: Response) => {
-  const order = await orderService.getOrderById(req.params.id);
+  const order = await orderService.getOrderById(req.params.id, scopeEmailFor(req.user));
   sendSuccess(res, order);
 });
 
 export const track = asyncHandler(async (req: Request, res: Response) => {
-  const order = await orderService.trackOrder(req.params.orderId);
+  const order = await orderService.trackOrder(req.params.orderId, scopeEmailFor(req.user));
   sendSuccess(res, order);
 });
 

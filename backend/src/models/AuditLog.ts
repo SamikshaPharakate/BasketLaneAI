@@ -17,7 +17,7 @@ const auditLogSchema = new Schema<IAuditLog>(
   {
     actorId: { type: Schema.Types.ObjectId, ref: 'User' },
     actorEmail: { type: String, lowercase: true },
-    actorRole: { type: String, enum: ['admin', 'agent'] },
+    actorRole: { type: String, enum: ['admin', 'agent', 'customer'] },
     action: { type: String, required: true, index: true },
     entity: { type: String, required: true, index: true },
     entityId: { type: String, index: true },
@@ -30,4 +30,4 @@ const auditLogSchema = new Schema<IAuditLog>(
 
 auditLogSchema.index({ entity: 1, entityId: 1, createdAt: -1 });
 
-export const AuditLog = mongoose.model<IAuditLog>('AuditLog', auditLogSchema);
+export const AuditLog = (mongoose.models.AuditLog as unknown as mongoose.Model<IAuditLog>) ?? mongoose.model<IAuditLog>('AuditLog', auditLogSchema);

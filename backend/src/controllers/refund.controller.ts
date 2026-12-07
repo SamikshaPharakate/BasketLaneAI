@@ -4,14 +4,15 @@ import { sendCreated, sendSuccess, paginatedResponse } from '../utils/helpers.js
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { logAudit } from '../services/audit.service.js';
 import { notifyUser } from '../services/notification.service.js';
+import { scopeEmailFor } from '../utils/ownership.js';
 
 export const list = asyncHandler(async (req: Request, res: Response) => {
-  const { items, total, page, limit } = await refundService.listRefunds(req.query as never);
+  const { items, total, page, limit } = await refundService.listRefunds(req.query as never, scopeEmailFor(req.user));
   res.json(paginatedResponse(items, total, page, limit));
 });
 
 export const getById = asyncHandler(async (req: Request, res: Response) => {
-  const refund = await refundService.getRefund(req.params.id);
+  const refund = await refundService.getRefund(req.params.id, scopeEmailFor(req.user));
   sendSuccess(res, refund);
 });
 

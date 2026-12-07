@@ -31,4 +31,4 @@ const productSchema = new Schema<IProduct>(
 
 productSchema.index({ name: 'text', description: 'text', tags: 'text' });
 
-export const Product = mongoose.model<IProduct>('Product', productSchema);
+export const Product = (mongoose.models.Product as unknown as mongoose.Model<IProduct>) ?? mongoose.model<IProduct>('Product', productSchema);

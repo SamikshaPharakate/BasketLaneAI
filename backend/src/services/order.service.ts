@@ -3,6 +3,22 @@ import { Order, IOrder } from '../models/Order.js';
 import type { CreateOrderInput, UpdateOrderStatusInput } from '../validators/order.validator.js';
 import type { DeliveryStatus } from '../types/index.js';
 import { getPagination, sanitizeLike } from '../utils/helpers.js';
+import { SecurityEvent } from '../models/SecurityEvent.js';
+
+async function assertOrderScope(order: { customerEmail?: string } | null, scopeEmail?: string) {
+  if (!scopeEmail) return;
+  if (!order || order.customerEmail?.toLowerCase() !== scopeEmail.toLowerCase()) {
+    await SecurityEvent.create({
+      type: 'Unauthorized Access',
+      severity: 'High',
+      sourceUser: scopeEmail,
+      promptSnippet: 'Attempted access to order outside customer scope',
+      blockedAction: 'cross_customer_access',
+      status: 'Blocked',
+    });
+    throw ApiError.forbidden('You can only access your own orders');
+  }
+}
 
 let orderCounter = 1000;
 
@@ -12,9 +28,10 @@ export async function listOrders(query: {
   paymentStatus?: string;
   page?: number;
   limit?: number;
-}) {
+}, scopeEmail?: string) {
   const { page, limit, skip } = getPagination(query as Record<string, unknown>);
   const filter: Record<string, unknown> = {};
+  if (scopeEmail) filter.customerEmail = scopeEmail;
   if (query.status) filter.deliveryStatus = query.status;
   if (query.paymentStatus) filter.paymentStatus = query.paymentStatus;
   if (query.search) {
@@ -28,14 +45,16 @@ export async function listOrders(query: {
   return { items, total, page, limit };
 }
 
-export async function getOrderById(id: string) {
+export async function getOrderById(id: string, scopeEmail?: string) {
   const order = await Order.findById(id).lean();
+  await assertOrderScope(order, scopeEmail);
   if (!order) throw ApiError.notFound('Order not found');
   return order;
 }
 
-export async function trackOrder(orderNumber: string) {
+export async function trackOrder(orderNumber: string, scopeEmail?: string) {
   const order = await Order.findOne({ orderNumber: orderNumber.trim().toUpperCase() }).lean();
+  await assertOrderScope(order, scopeEmail);
   if (!order) throw ApiError.notFound('Order not found');
   return order;
 }

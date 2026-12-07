@@ -67,4 +67,4 @@ escalationSchema.pre('save', function () {
   this.internalNotes = this.notes;
 });
 
-export const Escalation = mongoose.model<IEscalation>('Escalation', escalationSchema);
+export const Escalation = (mongoose.models.Escalation as unknown as mongoose.Model<IEscalation>) ?? mongoose.model<IEscalation>('Escalation', escalationSchema);

@@ -36,4 +36,4 @@ const securityEventSchema = new Schema<ISecurityEvent>(
 securityEventSchema.index({ detectedAt: -1 });
 securityEventSchema.index({ severity: 1, detectedAt: -1 });
 
-export const SecurityEvent = mongoose.model<ISecurityEvent>('SecurityEvent', securityEventSchema);
+export const SecurityEvent = (mongoose.models.SecurityEvent as unknown as mongoose.Model<ISecurityEvent>) ?? mongoose.model<ISecurityEvent>('SecurityEvent', securityEventSchema);

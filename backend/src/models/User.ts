@@ -18,7 +18,7 @@ const userSchema = new Schema<IUser>(
     name: { type: String, required: true, trim: true },
     email: { type: String, required: true, unique: true, lowercase: true, trim: true, index: true },
     passwordHash: { type: String, required: true, select: false },
-    role: { type: String, enum: ['admin', 'agent'], default: 'agent' },
+    role: { type: String, enum: ['admin', 'agent', 'customer'], default: 'agent' },
     department: { type: String, default: 'Support' },
     status: { type: String, enum: ['active', 'inactive'], default: 'active' },
     lastActiveAt: { type: Date, default: Date.now },
@@ -40,4 +40,4 @@ userSchema.methods.toJSON = function () {
   return obj;
 };
 
-export const User = mongoose.model<IUser>('User', userSchema);
+export const User = (mongoose.models.User as unknown as mongoose.Model<IUser>) ?? mongoose.model<IUser>('User', userSchema);

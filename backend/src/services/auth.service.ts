@@ -8,6 +8,10 @@ import { signToken, JwtPayload } from '../middleware/auth.js';
 const SALT_ROUNDS = 12;
 
 export async function registerUser(input: RegisterInput) {
+  // Admin accounts must be provisioned by an existing admin — never self-registered
+  if (input.role === 'admin') {
+    throw ApiError.forbidden('Admin accounts cannot be self-registered');
+  }
   const existing = await User.findOne({ email: input.email.toLowerCase() });
   if (existing) {
     throw ApiError.conflict('An account with this email already exists');

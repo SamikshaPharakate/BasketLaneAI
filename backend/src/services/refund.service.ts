@@ -5,6 +5,7 @@ import { simulateRefund } from './payment.service.js';
 import type { CreateRefundInput, ReviewRefundInput } from '../validators/refund.validator.js';
 import { getPagination, sanitizeLike } from '../utils/helpers.js';
 import { env } from '../config/env.js';
+import { SecurityEvent } from '../models/SecurityEvent.js';
 import type { RefundEligibility, RefundStatus } from '../types/index.js';
 
 export async function listRefunds(query: {
@@ -12,9 +13,10 @@ export async function listRefunds(query: {
   status?: string;
   page?: number;
   limit?: number;
-}) {
+}, scopeEmail?: string) {
   const { page, limit, skip } = getPagination(query as Record<string, unknown>);
   const filter: Record<string, unknown> = {};
+  if (scopeEmail) filter.customerEmail = scopeEmail;
   if (query.status) filter.status = query.status;
   if (query.search) {
     const rx = new RegExp(sanitizeLike(query.search), 'i');
@@ -27,8 +29,19 @@ export async function listRefunds(query: {
   return { items, total, page, limit };
 }
 
-export async function getRefund(id: string) {
+export async function getRefund(id: string, scopeEmail?: string) {
   const refund = await Refund.findById(id).lean();
+  if (scopeEmail && (!refund || refund.customerEmail?.toLowerCase() !== scopeEmail.toLowerCase())) {
+    await SecurityEvent.create({
+      type: 'Unauthorized Access',
+      severity: 'High',
+      sourceUser: scopeEmail,
+      promptSnippet: 'Attempted access to refund outside customer scope',
+      blockedAction: 'cross_customer_access',
+      status: 'Blocked',
+    });
+    throw ApiError.forbidden('You can only access your own refund requests');
+  }
   if (!refund) throw ApiError.notFound('Refund request not found');
   return refund;
 }

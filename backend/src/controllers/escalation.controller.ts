@@ -4,6 +4,7 @@ import { sendCreated, sendSuccess, paginatedResponse } from '../utils/helpers.js
 import { asyncHandler } from '../utils/asyncHandler.js';
 import { logAudit } from '../services/audit.service.js';
 import { notifyUser } from '../services/notification.service.js';
+import { assertOwnership } from '../utils/ownership.js';
 
 export const list = asyncHandler(async (req: Request, res: Response) => {
   const { items, total, page, limit } = await escService.listEscalations(req.query as never);
@@ -16,6 +17,8 @@ export const getById = asyncHandler(async (req: Request, res: Response) => {
 });
 
 export const create = asyncHandler(async (req: Request, res: Response) => {
+  // Customers may only escalate on their own behalf
+  await assertOwnership(req.body.customerEmail, req, 'escalation');
   const esc = await escService.createEscalation(req.body);
   sendCreated(res, esc);
 });

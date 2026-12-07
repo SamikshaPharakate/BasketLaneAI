@@ -49,6 +49,18 @@ export function authorize(...roles: UserRole[]): RequestHandler {
       return;
     }
     if (roles.length > 0 && !roles.includes(req.user.role)) {
+      // Record permission violations for security monitoring (fire-and-forget)
+      void import('../models/SecurityEvent.js').then(({ SecurityEvent }) =>
+        SecurityEvent.create({
+          type: 'Permission Violation',
+          severity: 'High',
+          sourceUser: req.user?.email,
+          sourceIp: req.ip,
+          promptSnippet: `Role ${req.user?.role} attempted ${req.method} ${req.originalUrl} requiring ${roles.join('/')}`,
+          blockedAction: 'role_not_permitted',
+          status: 'Blocked',
+        }),
+      );
       next(ApiError.forbidden(`Requires one of roles: ${roles.join(', ')}`));
       return;
     }

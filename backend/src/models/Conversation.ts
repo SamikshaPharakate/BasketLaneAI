@@ -69,4 +69,4 @@ conversationSchema.index({ createdAt: -1 });
 conversationSchema.index({ status: 1 });
 conversationSchema.index({ intent: 1 });
 
-export const Conversation = mongoose.model<IConversation>('Conversation', conversationSchema);
+export const Conversation = (mongoose.models.Conversation as unknown as mongoose.Model<IConversation>) ?? mongoose.model<IConversation>('Conversation', conversationSchema);

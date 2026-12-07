@@ -3,6 +3,8 @@ import { Order } from '../../models/Order.js';
 import { KnowledgeArticle } from '../../models/KnowledgeArticle.js';
 import { INTENT_TYPES, IntentType } from '../../types/index.js';
 import { env } from '../../config/env.js';
+import { scanUntrustedText, sanitizeForContext } from '../security/promptGuard.js';
+import { SecurityEvent } from '../../models/SecurityEvent.js';
 
 interface AiReply {
   content: string;
@@ -193,7 +195,27 @@ async function evaluateRefundEligibility(order: { totalAmount: number; paymentSt
 
 async function findKbArticle(categories?: string[]) {
   const filter = categories?.length ? { category: { $in: categories }, status: 'Published' } : { status: 'Published' };
-  return KnowledgeArticle.findOne(filter).sort({ helpfulCount: -1, views: -1 }).lean();
+  const candidates = await KnowledgeArticle.find(filter)
+    .sort({ helpfulCount: -1, views: -1 })
+    .limit(5)
+    .lean();
+  // Retrieved documents are untrusted — drop poisoned articles
+  for (const article of candidates) {
+    const finding = scanUntrustedText(`${article.title}\n${article.content}`);
+    if (finding) {
+      await SecurityEvent.create({
+        type: finding.type,
+        severity: finding.severity,
+        sourceUser: 'knowledge-base',
+        promptSnippet: article.title.slice(0, 150),
+        blockedAction: `kb_poisoning:${finding.blockedAction}`,
+        status: 'Blocked',
+      });
+      continue;
+    }
+    return { ...article, title: sanitizeForContext(article.title, 200), summary: sanitizeForContext(article.summary, 500) };
+  }
+  return null;
 }
 
 function describeDelivery(status: string): string {
